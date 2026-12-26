@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+.npm/
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Environment and secrets (commit .env.example only)
+.env
+.env.local
+.env.*.local
+.env.production
+.env.staging
+.env.test
+
+# Test artifacts & coverage
+coverage/
+playwright-report/
+test-results/
+
+# Local private uploads, logs & DB dumps
+uploads/
+storage/
+logs/
+*.log
+*.sql.dump
+*.backup
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

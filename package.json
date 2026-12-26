@@ -1,0 +1,38 @@
+{
+  "name": "firstgear",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FirstGear Driving School Management System",
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev:api": "npm run dev --workspace=@firstgear/api",
+    "dev:web": "npm run dev --workspace=@firstgear/web",
+    "build": "npm run build --workspace=@firstgear/shared && npm run build --workspace=@firstgear/api && npm run build --workspace=@firstgear/web",
+    "typecheck": "npm run typecheck --workspace=@firstgear/shared && npm run typecheck --workspace=@firstgear/api && npm run typecheck --workspace=@firstgear/web",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test --workspace=@firstgear/shared && npm run test --workspace=@firstgear/api && npm run test --workspace=@firstgear/web",
+    "db:generate": "npm run db:generate --workspace=@firstgear/api",
+    "db:migrate": "npm run db:migrate --workspace=@firstgear/api",
+    "db:seed": "npm run db:seed --workspace=@firstgear/api"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "eslint": "^9.18.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "eslint-plugin-react-refresh": "^0.4.18",
+    "globals": "^15.14.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.20.0"
+  }
+}

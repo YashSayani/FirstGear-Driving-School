@@ -1,0 +1,115 @@
+import { ERROR_CODES, type ApiErrorResponse, type ErrorCode } from '@firstgear/shared';
+
+export class ApiClientError extends Error {
+  public readonly status: number;
+  public readonly code: ErrorCode;
+  public readonly requestId: string;
+  public readonly fieldErrors?: Record<string, string>;
+
+  constructor(
+    status: number,
+    code: ErrorCode,
+    message: string,
+    requestId: string,
+    fieldErrors?: Record<string, string>,
+  ) {
+    super(message);
+    this.name = 'ApiClientError';
+    this.status = status;
+    this.code = code;
+    this.requestId = requestId;
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+let inMemoryCsrfToken: string | null = null;
+
+export function setCsrfToken(token: string | null) {
+  inMemoryCsrfToken = token;
+}
+
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+export async function apiRequest<T>(
+  path: string,
+  options: {
+    method?: string;
+    body?: unknown;
+    signal?: AbortSignal;
+  } = {},
+): Promise<T> {
+  const method = (options.method ?? 'GET').toUpperCase();
+  const headers: Record<string, string> = {};
+
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  if (MUTATING_METHODS.has(method) && inMemoryCsrfToken) {
+    headers['X-CSRF-Token'] = inMemoryCsrfToken;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1${path}`, {
+      method,
+      headers,
+      credentials: 'include',
+      signal: options.signal,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+  } catch {
+    throw new ApiClientError(
+      0,
+      ERROR_CODES.SERVICE_UNAVAILABLE,
+      'Unable to reach the server. Check your connection and try again.',
+      'network-error',
+    );
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    const errBody = (payload as Partial<ApiErrorResponse> | null)?.error;
+    throw new ApiClientError(
+      response.status,
+      errBody?.code ?? ERROR_CODES.INTERNAL_ERROR,
+      errBody?.message ?? 'The request could not be completed. Please try again.',
+      errBody?.requestId ?? response.headers.get('x-request-id') ?? 'unknown',
+      errBody?.fieldErrors,
+    );
+  }
+
+  return payload as T;
+}
+
+export function formatIstDateTime(iso: string): string {
+  try {
+    const date = new Date(iso);
+    const datePart = new Intl.DateTimeFormat('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Kolkata',
+    }).format(date);
+    const timePart = new Intl.DateTimeFormat('en-IN', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+      timeZone: 'Asia/Kolkata',
+    }).format(date);
+    return `${datePart}, ${timePart} IST`;
+  } catch {
+    return iso;
+  }
+}

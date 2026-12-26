@@ -1,0 +1,121 @@
+export const ROLES = {
+  ADMIN: 'ADMIN',
+  RECEPTIONIST: 'RECEPTIONIST',
+  INSTRUCTOR: 'INSTRUCTOR',
+  LEARNER: 'LEARNER',
+  PARENT: 'PARENT',
+} as const;
+
+export type RoleCode = (typeof ROLES)[keyof typeof ROLES];
+
+export const STAFF_ROLE_CODES = [
+  ROLES.ADMIN,
+  ROLES.RECEPTIONIST,
+  ROLES.INSTRUCTOR,
+] as const;
+
+export const PERMISSIONS = {
+  // Phase 1 active permissions
+  BRANCH_READ: 'branch.read',
+  BRANCH_MANAGE: 'branch.manage',
+  USER_READ: 'user.read',
+  USER_MANAGE: 'user.manage',
+  ROLE_ASSIGN: 'role.assign',
+  AUDIT_READ: 'audit.read',
+  SETTINGS_READ: 'settings.read',
+  SETTINGS_MANAGE: 'settings.manage',
+
+  // Baseline permissions reserved for Phase 2+ modules (RBAC_MATRIX.md)
+  LEARNER_READ: 'learner.read',
+  LEARNER_CREATE: 'learner.create',
+  LEARNER_UPDATE: 'learner.update',
+  ADMISSION_MANAGE: 'admission.manage',
+  LESSON_READ: 'lesson.read',
+  LESSON_SCHEDULE: 'lesson.schedule',
+  LESSON_RESCHEDULE: 'lesson.reschedule',
+  ATTENDANCE_RECORD: 'attendance.record',
+  ATTENDANCE_OVERRIDE: 'attendance.override',
+  VEHICLE_READ: 'vehicle.read',
+  VEHICLE_MANAGE: 'vehicle.manage',
+  PAYMENT_READ: 'payment.read',
+  PAYMENT_RECORD_OFFLINE: 'payment.record_offline',
+  PAYMENT_REFUND: 'payment.refund',
+  INSTALLMENT_EXTEND_DUE_DATE: 'installment.extend_due_date',
+  REPORT_VIEW: 'report.view',
+  REPORT_EXPORT: 'report.export',
+} as const;
+
+export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+
+export const ROLE_DISPLAY_NAMES: Record<RoleCode, string> = {
+  [ROLES.ADMIN]: 'Owner / Admin',
+  [ROLES.RECEPTIONIST]: 'Receptionist',
+  [ROLES.INSTRUCTOR]: 'Instructor',
+  [ROLES.LEARNER]: 'Learner',
+  [ROLES.PARENT]: 'Parent / Guardian',
+};
+
+/**
+ * Default Phase 1 role -> permission seed mapping.
+ * Keep conservative (deny-by-default); `*` items from RBAC_MATRIX.md are NOT auto-granted.
+ */
+export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[]> = {
+  [ROLES.ADMIN]: [
+    PERMISSIONS.BRANCH_READ,
+    PERMISSIONS.BRANCH_MANAGE,
+    PERMISSIONS.USER_READ,
+    PERMISSIONS.USER_MANAGE,
+    PERMISSIONS.ROLE_ASSIGN,
+    PERMISSIONS.AUDIT_READ,
+    PERMISSIONS.SETTINGS_READ,
+    PERMISSIONS.SETTINGS_MANAGE,
+    PERMISSIONS.LEARNER_READ,
+    PERMISSIONS.LEARNER_CREATE,
+    PERMISSIONS.LEARNER_UPDATE,
+    PERMISSIONS.ADMISSION_MANAGE,
+    PERMISSIONS.LESSON_READ,
+    PERMISSIONS.LESSON_SCHEDULE,
+    PERMISSIONS.LESSON_RESCHEDULE,
+    PERMISSIONS.ATTENDANCE_RECORD,
+    PERMISSIONS.ATTENDANCE_OVERRIDE,
+    PERMISSIONS.VEHICLE_READ,
+    PERMISSIONS.VEHICLE_MANAGE,
+    PERMISSIONS.PAYMENT_READ,
+    PERMISSIONS.PAYMENT_RECORD_OFFLINE,
+    PERMISSIONS.PAYMENT_REFUND,
+    PERMISSIONS.INSTALLMENT_EXTEND_DUE_DATE,
+    PERMISSIONS.REPORT_VIEW,
+    PERMISSIONS.REPORT_EXPORT,
+  ],
+  [ROLES.RECEPTIONIST]: [
+    PERMISSIONS.BRANCH_READ,
+    PERMISSIONS.LEARNER_READ,
+    PERMISSIONS.LEARNER_CREATE,
+    PERMISSIONS.LEARNER_UPDATE,
+    PERMISSIONS.ADMISSION_MANAGE,
+    PERMISSIONS.LESSON_READ,
+    PERMISSIONS.LESSON_SCHEDULE,
+    PERMISSIONS.LESSON_RESCHEDULE,
+    PERMISSIONS.VEHICLE_READ,
+    PERMISSIONS.PAYMENT_READ,
+    PERMISSIONS.PAYMENT_RECORD_OFFLINE,
+    PERMISSIONS.REPORT_VIEW,
+  ],
+  [ROLES.INSTRUCTOR]: [
+    PERMISSIONS.BRANCH_READ,
+    PERMISSIONS.LEARNER_READ,
+    PERMISSIONS.LESSON_READ,
+    PERMISSIONS.ATTENDANCE_RECORD,
+  ],
+  [ROLES.LEARNER]: [
+    PERMISSIONS.BRANCH_READ,
+    PERMISSIONS.LEARNER_READ,
+    PERMISSIONS.LESSON_READ,
+    PERMISSIONS.PAYMENT_READ,
+  ],
+  [ROLES.PARENT]: [
+    PERMISSIONS.BRANCH_READ,
+    PERMISSIONS.LEARNER_READ,
+    PERMISSIONS.LESSON_READ,
+  ],
+};

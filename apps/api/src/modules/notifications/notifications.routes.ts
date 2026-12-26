@@ -15,6 +15,7 @@ import { notifications, users } from '../../db/schema/index.js';
 import { AppError, notFoundError } from '../../lib/errors.js';
 import { parseBody, parseParam } from '../../middleware/validate.js';
 import type { AuditService } from '../audit/audit.service.js';
+import { dispatchNextDayLessonReminders } from './notifications.service.js';
 
 function mapNotification(row: typeof notifications.$inferSelect): NotificationDTO {
   return {
@@ -193,6 +194,41 @@ export function createNotificationsRouter(
         });
 
         res.status(201).json({ data: mapNotification(created!), deduplicated: false });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  // Admin-triggered deduplicated next-day reminders for active lessons in tomorrow's IST window (NOT-02)
+  router.post(
+    '/notifications/dispatch-reminders',
+    requireAuth,
+    requireCsrf,
+    requirePermission(PERMISSIONS.SETTINGS_MANAGE),
+    async (req, res, next) => {
+      try {
+        const result = await dispatchNextDayLessonReminders(db, {
+          branchIds: req.auth!.branchIds,
+        });
+
+        await auditService.record({
+          branchId: req.auth!.branchIds[0] ?? null,
+          actorUserId: req.auth!.userId,
+          action: 'notification.reminders_dispatched',
+          targetType: 'notification',
+          targetId: result.targetDateIst,
+          outcome: 'SUCCESS',
+          requestId: req.requestId,
+          afterSummary: {
+            targetDateIst: result.targetDateIst,
+            activeLessonsScanned: result.activeLessonsScanned,
+            createdCount: result.createdCount,
+            skippedDuplicatesCount: result.skippedDuplicatesCount,
+          },
+        });
+
+        res.status(200).json({ data: result });
       } catch (err) {
         next(err);
       }

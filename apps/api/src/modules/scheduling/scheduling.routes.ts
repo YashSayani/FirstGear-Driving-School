@@ -1,5 +1,5 @@
 import { Router, type RequestHandler } from 'express';
-import { and, asc, count, desc, eq, gt, gte, inArray, lt, lte } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, inArray, lt, lte, ne, or } from 'drizzle-orm';
 import {
   ACTIVE_BLOCKING_LESSON_STATUSES,
   cancelLessonSchema,
@@ -38,12 +38,15 @@ import { AppError, conflictError, forbiddenError, notFoundError } from '../../li
 import { parseBody, parseParam, parseQuery } from '../../middleware/validate.js';
 import type { AuditService } from '../audit/audit.service.js';
 import { resolveAccessibleLearnerIds } from '../auth/scope.js';
+import { emitLessonLifecycleNotifications } from '../notifications/notifications.service.js';
+import { loadBranchSchedulingSettings } from '../settings/settings.service.js';
 import {
   DEFAULT_CANCELLATION_THRESHOLD_HOURS,
-  DEFAULT_SCHOOL_TIMEZONE,
+  findHolidayForDate,
   isLateCancellation,
   isWithinOperatingHours,
   matchesAvailabilityRules,
+  violatesTravelBuffer,
 } from './scheduling.rules.js';
 
 async function getRemainingEntitlement(
@@ -104,6 +107,7 @@ async function validateBookingEligibility(
     entitlementType: EntitlementType;
     startsAt: Date;
     skipEntitlementCheck?: boolean;
+    excludeLessonId?: string;
   },
 ) {
   const [enrolment] = await tx
@@ -146,12 +150,34 @@ async function validateBookingEligibility(
   const durationMs = enrolment.lessonDurationMinutesSnapshot * 60 * 1000;
   const endsAt = new Date(input.startsAt.getTime() + durationMs);
 
-  // School operating hours in IST (FR-BOOK-01)
-  if (!isWithinOperatingHours(input.startsAt, endsAt, '06:00', '20:00', DEFAULT_SCHOOL_TIMEZONE)) {
+  // Load branch-configured operating hours, holidays & travel buffer (SET-01, BOOK-05)
+  const branchConfig = await loadBranchSchedulingSettings(tx, enrolment.branchId);
+  const { operatingHours, holidays, pickupTravelBufferMinutes } = branchConfig;
+
+  // School operating hours in branch timezone (FR-BOOK-01, SET-01)
+  if (
+    !isWithinOperatingHours(
+      input.startsAt,
+      endsAt,
+      operatingHours.start,
+      operatingHours.end,
+      operatingHours.timezone,
+    )
+  ) {
     throw new AppError(
       400,
       ERROR_CODES.OUTSIDE_OPERATING_HOURS,
-      'Lessons must start and end between 6:00 AM and 8:00 PM IST on the same day.',
+      `Lessons must start and end between ${operatingHours.start} and ${operatingHours.end} (${operatingHours.timezone}) on the same day.`,
+    );
+  }
+
+  // Configured school holidays (SET-01)
+  const holiday = findHolidayForDate(input.startsAt, holidays, operatingHours.timezone);
+  if (holiday) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      `Cannot schedule on configured holiday: ${holiday.label} (${holiday.date}).`,
     );
   }
 
@@ -179,7 +205,7 @@ async function validateBookingEligibility(
     .select()
     .from(instructorAvailability)
     .where(eq(instructorAvailability.instructorId, instructor.id));
-  if (!matchesAvailabilityRules(input.startsAt, endsAt, rules, DEFAULT_SCHOOL_TIMEZONE)) {
+  if (!matchesAvailabilityRules(input.startsAt, endsAt, rules, operatingHours.timezone)) {
     throw conflictError(
       ERROR_CODES.INSTRUCTOR_UNAVAILABLE,
       'Requested slot is outside the instructor’s weekly availability.',
@@ -227,6 +253,34 @@ async function validateBookingEligibility(
       ERROR_CODES.VALIDATION_ERROR,
       'Selected vehicle category does not match the learner’s enrolled course.',
     );
+  }
+
+  // Pickup travel buffer check across same instructor or same vehicle (BOOK-05)
+  if (pickupTravelBufferMinutes > 0) {
+    const bufferMs = pickupTravelBufferMinutes * 60 * 1000;
+    const windowStart = new Date(input.startsAt.getTime() - bufferMs);
+    const windowEnd = new Date(endsAt.getTime() + bufferMs);
+    const nearbyConds = [
+      eq(lessons.branchId, enrolment.branchId),
+      inArray(lessons.status, [...ACTIVE_BLOCKING_LESSON_STATUSES]),
+      or(eq(lessons.instructorId, instructor.id), eq(lessons.vehicleId, vehicle.id)),
+      lt(lessons.startsAt, windowEnd),
+      gt(lessons.endsAt, windowStart),
+    ];
+    if (input.excludeLessonId) {
+      nearbyConds.push(ne(lessons.id, input.excludeLessonId));
+    }
+    const nearbyLessons = await tx
+      .select({ startsAt: lessons.startsAt, endsAt: lessons.endsAt })
+      .from(lessons)
+      .where(and(...nearbyConds));
+
+    if (violatesTravelBuffer(input.startsAt, endsAt, nearbyLessons, pickupTravelBufferMinutes)) {
+      throw conflictError(
+        ERROR_CODES.SLOT_CONFLICT,
+        `Requires at least ${pickupTravelBufferMinutes} minutes travel buffer between lessons for the same instructor or vehicle.`,
+      );
+    }
   }
 
   return { enrolment, learner, instructor, vehicle, endsAt };
@@ -618,6 +672,15 @@ export function createSchedulingRouter(
             actorUserId: req.auth!.userId,
           });
 
+          await emitLessonLifecycleNotifications(tx, {
+            action: 'BOOKED',
+            branchId: enrolment.branchId,
+            lessonId: lesson!.id,
+            learnerId: learner.id,
+            instructorIds: [instructor.id],
+            startsAt,
+          });
+
           await auditService.record(
             {
               branchId: enrolment.branchId,
@@ -693,6 +756,7 @@ export function createSchedulingRouter(
             entitlementType: existing.entitlementType as EntitlementType,
             startsAt: newStartsAt,
             skipEntitlementCheck: true,
+            excludeLessonId: lessonId,
           });
 
           const [row] = await tx
@@ -707,14 +771,28 @@ export function createSchedulingRouter(
             .where(eq(lessons.id, lessonId))
             .returning();
 
-          await tx.insert(lessonEvents).values({
-            lessonId,
+          const [rsEvent] = await tx
+            .insert(lessonEvents)
+            .values({
+              lessonId,
+              action: 'RESCHEDULED',
+              previousStartsAt: existing.startsAt,
+              previousEndsAt: existing.endsAt,
+              previousInstructorId: existing.instructorId,
+              previousVehicleId: existing.vehicleId,
+              actorUserId: req.auth!.userId,
+              reason: input.reason,
+            })
+            .returning({ id: lessonEvents.id });
+
+          await emitLessonLifecycleNotifications(tx, {
             action: 'RESCHEDULED',
-            previousStartsAt: existing.startsAt,
-            previousEndsAt: existing.endsAt,
-            previousInstructorId: existing.instructorId,
-            previousVehicleId: existing.vehicleId,
-            actorUserId: req.auth!.userId,
+            branchId: existing.branchId,
+            lessonId,
+            eventId: rsEvent?.id,
+            learnerId: existing.learnerId,
+            instructorIds: [existing.instructorId, targetInstructorId],
+            startsAt: newStartsAt,
             reason: input.reason,
           });
 
@@ -825,6 +903,16 @@ export function createSchedulingRouter(
             lessonId,
             action: 'CANCELLED',
             actorUserId: req.auth!.userId,
+            reason: input.reason,
+          });
+
+          await emitLessonLifecycleNotifications(tx, {
+            action: 'CANCELLED',
+            branchId: existing.branchId,
+            lessonId,
+            learnerId: existing.learnerId,
+            instructorIds: [existing.instructorId],
+            startsAt: existing.startsAt,
             reason: input.reason,
           });
 

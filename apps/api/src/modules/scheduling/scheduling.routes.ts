@@ -134,6 +134,15 @@ async function validateBookingEligibility(
     }
   }
 
+  // Reject past-start bookings and reschedules using server time (BOOK-13)
+  if (input.startsAt.getTime() <= Date.now()) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      'Lessons cannot be booked or rescheduled in the past.',
+    );
+  }
+
   const durationMs = enrolment.lessonDurationMinutesSnapshot * 60 * 1000;
   const endsAt = new Date(input.startsAt.getTime() + durationMs);
 

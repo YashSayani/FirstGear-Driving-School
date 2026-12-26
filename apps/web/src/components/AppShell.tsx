@@ -1,9 +1,13 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
+  BookOpen,
+  ClipboardList,
+  GraduationCap,
   LayoutDashboard,
   LogOut,
   ScrollText,
   ShieldCheck,
+  UserCheck,
   Users,
 } from 'lucide-react';
 import { PERMISSIONS, ROLE_DISPLAY_NAMES } from '@firstgear/shared';
@@ -21,6 +25,30 @@ export function AppShell() {
 
   const navItems = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, show: true },
+    {
+      to: '/enquiries',
+      label: 'Enquiries',
+      icon: ClipboardList,
+      show: hasPermission(PERMISSIONS.ENQUIRY_READ),
+    },
+    {
+      to: '/learners',
+      label: 'Learners',
+      icon: GraduationCap,
+      show: hasPermission(PERMISSIONS.LEARNER_READ),
+    },
+    {
+      to: '/courses',
+      label: 'Courses',
+      icon: BookOpen,
+      show: hasPermission(PERMISSIONS.COURSE_READ),
+    },
+    {
+      to: '/instructors',
+      label: 'Instructors',
+      icon: UserCheck,
+      show: hasPermission(PERMISSIONS.INSTRUCTOR_READ),
+    },
     {
       to: '/staff',
       label: 'Staff & Roles',
@@ -72,7 +100,7 @@ export function AppShell() {
             <ShieldCheck size={14} aria-hidden="true" />
             <span>{branchName}</span>
           </div>
-          <div style={{ marginTop: 4 }}>Phase 1 Foundation</div>
+          <div style={{ marginTop: 4 }}>Phase 2 Core Records</div>
         </div>
       </aside>
 

@@ -15,6 +15,20 @@
       "when": 1798276339984,
       "tag": "0001_audit_immutability_and_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798277583662,
+      "tag": "0002_charming_charles_xavier",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798277585134,
+      "tag": "0003_phase2_constraints_and_ledger_immutability",
+      "breakpoints": true
     }
   ]
 }

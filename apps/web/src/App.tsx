@@ -3,8 +3,13 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AppShell } from './components/AppShell';
 import { AuditLogPage } from './pages/AuditLogPage';
+import { CoursesPage } from './pages/CoursesPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { EnquiriesPage } from './pages/EnquiriesPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
+import { InstructorsPage } from './pages/InstructorsPage';
+import { LearnerDetailPage } from './pages/LearnerDetailPage';
+import { LearnersPage } from './pages/LearnersPage';
 import { LoginPage } from './pages/LoginPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { StaffPage } from './pages/StaffPage';
@@ -49,6 +54,11 @@ export function App() {
             }
           >
             <Route path="/" element={<DashboardPage />} />
+            <Route path="/enquiries" element={<EnquiriesPage />} />
+            <Route path="/learners" element={<LearnersPage />} />
+            <Route path="/learners/:learnerId" element={<LearnerDetailPage />} />
+            <Route path="/courses" element={<CoursesPage />} />
+            <Route path="/instructors" element={<InstructorsPage />} />
             <Route path="/staff" element={<StaffPage />} />
             <Route path="/audit-logs" element={<AuditLogPage />} />
             <Route path="*" element={<NotFoundPage />} />

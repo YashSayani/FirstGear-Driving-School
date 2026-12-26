@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import {
   DEFAULT_ROLE_PERMISSIONS,
   emailSchema,
@@ -13,6 +13,8 @@ import { hashPassword } from '../lib/security.js';
 import { createDatabase } from './index.js';
 import {
   branches,
+  courseEntitlements,
+  courses,
   permissions,
   rolePermissions,
   roles,
@@ -113,6 +115,109 @@ async function seed() {
           .onConflictDoNothing({
             target: [schoolSettings.branchId, schoolSettings.key],
           });
+      }
+
+      // 4b. Seed initial PRD §5 course catalogue (configurable; prices in integer paise)
+      const initialCourses: Array<{
+        code: string;
+        name: string;
+        description: string;
+        vehicleCategory: 'TWO_WHEELER' | 'CAR';
+        basePricePaise: number;
+        lessonDurationMinutes: number;
+        entitlements: Array<{
+          entitlementType: 'PRACTICAL' | 'THEORY' | 'SIMULATOR' | 'LICENCE_ASSISTANCE';
+          quantity: number;
+        }>;
+      }> = [
+        {
+          code: 'TWO-WHEELER',
+          name: 'Two-Wheeler',
+          description: '10 scooter riding lessons of 30 minutes and a road-signs class.',
+          vehicleCategory: 'TWO_WHEELER',
+          basePricePaise: 350000,
+          lessonDurationMinutes: 30,
+          entitlements: [
+            { entitlementType: 'PRACTICAL', quantity: 10 },
+            { entitlementType: 'THEORY', quantity: 1 },
+          ],
+        },
+        {
+          code: 'CAR-LEARNER',
+          name: 'Car Learner',
+          description:
+            '20 dual-control car lessons (45 min), home pick-up, theory classes, and 4 simulator sessions.',
+          vehicleCategory: 'CAR',
+          basePricePaise: 750000,
+          lessonDurationMinutes: 45,
+          entitlements: [
+            { entitlementType: 'PRACTICAL', quantity: 20 },
+            { entitlementType: 'THEORY', quantity: 1 },
+            { entitlementType: 'SIMULATOR', quantity: 4 },
+          ],
+        },
+        {
+          code: 'CAR-LICENCE',
+          name: 'Car + Licence',
+          description:
+            'Everything in Car Learner plus licence form help, RTO test booking, and school car on test day.',
+          vehicleCategory: 'CAR',
+          basePricePaise: 1050000,
+          lessonDurationMinutes: 45,
+          entitlements: [
+            { entitlementType: 'PRACTICAL', quantity: 20 },
+            { entitlementType: 'THEORY', quantity: 1 },
+            { entitlementType: 'SIMULATOR', quantity: 4 },
+            { entitlementType: 'LICENCE_ASSISTANCE', quantity: 1 },
+          ],
+        },
+        {
+          code: 'REFRESHER',
+          name: 'Refresher',
+          description: 'One-hour lesson for an existing licence holder (per lesson).',
+          vehicleCategory: 'CAR',
+          basePricePaise: 70000,
+          lessonDurationMinutes: 60,
+          entitlements: [{ entitlementType: 'PRACTICAL', quantity: 1 }],
+        },
+      ];
+
+      for (const courseDef of initialCourses) {
+        await tx
+          .insert(courses)
+          .values({
+            branchId: mainBranch.id,
+            code: courseDef.code,
+            name: courseDef.name,
+            description: courseDef.description,
+            vehicleCategory: courseDef.vehicleCategory,
+            basePricePaise: courseDef.basePricePaise,
+            lessonDurationMinutes: courseDef.lessonDurationMinutes,
+            isActive: true,
+          })
+          .onConflictDoNothing({
+            target: [courses.branchId, courses.code],
+          });
+
+        const [courseRow] = await tx
+          .select({ id: courses.id })
+          .from(courses)
+          .where(and(eq(courses.branchId, mainBranch.id), eq(courses.code, courseDef.code)))
+          .limit(1);
+        if (!courseRow) continue;
+
+        for (const ent of courseDef.entitlements) {
+          await tx
+            .insert(courseEntitlements)
+            .values({
+              courseId: courseRow.id,
+              entitlementType: ent.entitlementType,
+              quantity: ent.quantity,
+            })
+            .onConflictDoNothing({
+              target: [courseEntitlements.courseId, courseEntitlements.entitlementType],
+            });
+        }
       }
 
       // 5. Optional bootstrap admin user strictly from environment variables

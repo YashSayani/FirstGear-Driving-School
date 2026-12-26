@@ -217,3 +217,5 @@ export const auditLogs = pgTable(
     index('audit_logs_target_idx').on(table.targetType, table.targetId),
   ],
 );
+
+export * from './phase2.js';

@@ -17,9 +17,15 @@ import { createAuthRepository } from './modules/auth/auth.repository.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createAuthService } from './modules/auth/auth.service.js';
 import { createBranchesRouter } from './modules/branches/branches.routes.js';
+import { createCoursesRouter } from './modules/courses/courses.routes.js';
+import { createDocumentsRouter } from './modules/documents/documents.routes.js';
+import { createEnquiriesRouter } from './modules/enquiries/enquiries.routes.js';
+import { createInstructorsRouter } from './modules/instructors/instructors.routes.js';
+import { createLearnersRouter } from './modules/learners/learners.routes.js';
 import { createUsersRepository } from './modules/users/users.repository.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
 import { createUsersService } from './modules/users/users.service.js';
+import { createLocalFileStorage } from './lib/storage.js';
 import { sql } from 'drizzle-orm';
 
 export interface AppDependencies {
@@ -123,6 +129,7 @@ export function createApp(deps: AppDependencies) {
   });
   const usersRepo = createUsersRepository();
   const usersService = createUsersService(db, usersRepo, authRepo, auditService);
+  const fileStorage = createLocalFileStorage(env.UPLOAD_DIR);
 
   const { requireAuth, requireCsrf, requirePermission } = createAuthMiddleware(
     env.SESSION_COOKIE_NAME,
@@ -160,6 +167,26 @@ export function createApp(deps: AppDependencies) {
   apiV1.use('/branches', createBranchesRouter(requireAuth, requirePermission));
   apiV1.use('/users', createUsersRouter(usersService, requireAuth, requireCsrf, requirePermission));
   apiV1.use('/audit-logs', createAuditRouter(auditService, requireAuth, requirePermission));
+  apiV1.use(
+    '/courses',
+    createCoursesRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/instructors',
+    createInstructorsRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/enquiries',
+    createEnquiriesRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/learners',
+    createLearnersRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/',
+    createDocumentsRouter(db, fileStorage, auditService, requireAuth, requireCsrf, requirePermission),
+  );
 
   app.use('/api/v1', apiV1);
   app.use(notFoundHandler);

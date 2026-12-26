@@ -19,42 +19,58 @@ export function DashboardPage() {
             {roleLabel} · {session.branches.map((b) => b.name).join(', ') || 'No active branch'}
           </p>
         </div>
-        <StatusBadge tone="info" label="Phase 1: Technical Foundation" />
+        <StatusBadge tone="info" label="Phase 2: Core Records" />
       </div>
 
       <div className="fg-grid-cards" style={{ marginBottom: 24 }}>
         <div className="fg-card">
-          <div className="fg-muted fg-small">Authentication & Sessions</div>
+          <div className="fg-muted fg-small">Enquiries &amp; Admissions</div>
           <div style={{ marginTop: 8 }}>
-            <StatusBadge tone="success" label="Active (PostgreSQL + CSRF)" />
-          </div>
-          <p className="fg-small fg-muted" style={{ margin: '8px 0 0' }}>
-            Server-managed HTTP-only cookie session with Argon2id password hashing.
-          </p>
-        </div>
-
-        <div className="fg-card">
-          <div className="fg-muted fg-small">Staff & Roles</div>
-          <div style={{ marginTop: 8 }}>
-            {hasPermission(PERMISSIONS.USER_READ) ? (
-              <Link to="/staff" className="fg-btn fg-btn-primary">
-                Manage staff
+            {hasPermission(PERMISSIONS.ENQUIRY_READ) ? (
+              <Link to="/enquiries" className="fg-btn fg-btn-primary">
+                Open enquiries
               </Link>
             ) : (
-              <StatusBadge tone="info" label="Admin only" />
+              <StatusBadge tone="info" label="Restricted" />
             )}
           </div>
         </div>
 
         <div className="fg-card">
-          <div className="fg-muted fg-small">Audit Log</div>
+          <div className="fg-muted fg-small">Learners &amp; Documents</div>
           <div style={{ marginTop: 8 }}>
-            {hasPermission(PERMISSIONS.AUDIT_READ) ? (
-              <Link to="/audit-logs" className="fg-btn">
-                View audit log
+            {hasPermission(PERMISSIONS.LEARNER_READ) ? (
+              <Link to="/learners" className="fg-btn fg-btn-primary">
+                Open learners
               </Link>
             ) : (
-              <StatusBadge tone="info" label="Admin only" />
+              <StatusBadge tone="info" label="Restricted" />
+            )}
+          </div>
+        </div>
+
+        <div className="fg-card">
+          <div className="fg-muted fg-small">Courses</div>
+          <div style={{ marginTop: 8 }}>
+            {hasPermission(PERMISSIONS.COURSE_READ) ? (
+              <Link to="/courses" className="fg-btn">
+                View courses
+              </Link>
+            ) : (
+              <StatusBadge tone="info" label="Restricted" />
+            )}
+          </div>
+        </div>
+
+        <div className="fg-card">
+          <div className="fg-muted fg-small">Instructors</div>
+          <div style={{ marginTop: 8 }}>
+            {hasPermission(PERMISSIONS.INSTRUCTOR_READ) ? (
+              <Link to="/instructors" className="fg-btn">
+                View instructors
+              </Link>
+            ) : (
+              <StatusBadge tone="info" label="Restricted" />
             )}
           </div>
         </div>
@@ -66,9 +82,8 @@ export function DashboardPage() {
           <StatusBadge tone="warning" label="Policy pending (OD-01 to OD-15)" />
         </div>
         <p className="fg-muted" style={{ marginTop: 8 }}>
-          Enquiries, learners, courses, scheduling, lesson records, fleet, and payments will be
-          enabled in Phases 2–7 once open business policies are confirmed. No sample figures are
-          shown here.
+          Scheduling, lesson attendance/progress, fleet operations, and payments will be enabled in
+          Phases 3–7 once open business policies are confirmed. No sample figures are shown here.
         </p>
       </div>
     </div>

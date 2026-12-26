@@ -159,3 +159,40 @@
     - `updateBlocked=true`, `deleteBlocked=true`, `outcomeCheckBlocked=true`, `settingsCheckBlocked=true`
 - **Known issues:** Bootstrap Admin account not created yet (`SEED_ADMIN_*` empty).
 - **Next recommended task:** Set `SEED_ADMIN_*` in `.env`, run `npm run db:seed`, smoke-test the running API + React app in browser, initialize Git & push Phase 1 to GitHub, then begin Phase 2.
+
+---
+
+## TASK-006 — Phase 2 Core Records Implementation
+- **Date:** 2026-12-26
+- **Task description:** Implement Phase 2 Core Records end-to-end across `packages/shared`, `apps/api`, PostgreSQL migrations/seed, and `apps/web`: Course catalogue & configurable entitlements, Instructor profiles & qualifications, Enquiries with duplicate-phone warning & zero-rekey conversion, Learners & Enrolment price/entitlement snapshots, append-only `entitlement_ledger`, and secure private Document upload/verification/download.
+- **Files created:**
+  - `packages/shared`: `src/phase2.ts`, `tests/phase2.test.ts`
+  - `apps/api`: `src/db/schema/phase2.ts`, `src/lib/storage.ts`, `drizzle/0002_charming_charles_xavier.sql`, `drizzle/0003_phase2_constraints_and_ledger_immutability.sql`, `drizzle/meta/0002_snapshot.json`, `drizzle/meta/0003_snapshot.json`, `src/modules/courses/courses.routes.ts`, `src/modules/instructors/instructors.routes.ts`, `src/modules/enquiries/enquiries.routes.ts`, `src/modules/learners/{learners.helpers,learners.routes}.ts`, `src/modules/documents/documents.routes.ts`, `tests/storage.security.test.ts`
+  - `apps/web`: `src/pages/{CoursesPage,InstructorsPage,EnquiriesPage,LearnersPage,LearnerDetailPage}.tsx`
+- **Files modified:**
+  - Root: `package.json`, `package-lock.json` (hoisted `drizzle-orm@0.45.4` for `drizzle-kit@0.31.11` workspace resolution; added `multer` + `@types/multer` in `apps/api`)
+  - `packages/shared`: `src/rbac.ts`, `src/index.ts`
+  - `apps/api`: `package.json`, `src/config/env.ts`, `src/db/schema/index.ts`, `src/db/seed.ts`, `src/app.ts`, `drizzle/meta/_journal.json`
+  - `apps/web`: `src/api/client.ts`, `src/components/AppShell.tsx`, `src/App.tsx`, `src/pages/DashboardPage.tsx`
+  - Docs: `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** Applied `0002` & `0003` migrations (9 new tables; **20 tables total**). Seeded 4 PRD §5 courses + 10 `course_entitlements`, plus 10 new permissions (`35` total, `71` `role_permissions`). Added `entitlement_ledger` immutability trigger (`BEFORE UPDATE OR DELETE`) and Phase 2 `CHECK` constraints.
+- **API changes:** Added `/api/v1/courses`, `/api/v1/instructors`, `/api/v1/enquiries` (+ `/duplicates`, `/:id/followups`, `/:id/convert`), `/api/v1/learners` (+ `/:id/enrolments`, `/:id/enrolments/:enrolmentId/accept-form`), `/api/v1/learners/:learnerId/documents`, `/api/v1/documents/:documentId/{download,review}`.
+- **Security considerations:**
+  - New dependency rationale: `multer` (`memoryStorage`, 5 MB hard limit, 1 file max) for multipart document uploads in Express.
+  - Magic-byte MIME verification (`PDF`, `JPEG`, `PNG` only), server-generated UUID storage keys outside web root (`UPLOAD_DIR`, git-ignored), strict path-traversal rejection, `Content-Disposition: attachment` + `X-Content-Type-Options: nosniff` on downloads, authenticated + branch-scoped downloads and reviews, mandatory rejection reason on document rejection.
+  - Server-side price & entitlement snapshots (`agreed_price_paise` never trusted from client); append-only `entitlement_ledger` DB trigger.
+  - Strict Zod schemas blocking unknown keys; integer paise only for money.
+- **Tests executed and actual results:**
+  - `npm run db:migrate` — PASS (exit 0)
+  - `npm run db:seed` (×2, idempotent) — PASS (exit 0)
+  - Live DB verification (`20` tables, counts verified, `ledgerUpdateBlocked=true`, `ledgerDeleteBlocked=true`, `ledgerZeroBlocked=true`, `negPriceBlocked=true`, `badMimeBlocked=true`) — PASS
+  - `npm run typecheck` — PASS (exit 0)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **34/34 passed**: shared 9, api 23, web 2)
+  - `npm run build` — PASS (exit 0; web bundle `319.31 kB` JS / `7.63 kB` CSS)
+- **Known issues:**
+  - Malware scanning hook not yet integrated for uploads (local dev baseline; add before production per `SECURITY.md` §6).
+  - `zod` `3.24.x` upgrade to v4 still open (`GHSA-mrhx-c7xc-m3w5`).
+  - Phase 2 changes are local and not yet pushed to GitHub.
+- **Next recommended task:** Push Phase 2 to GitHub (confirming no secrets/uploads staged), confirm scheduling policy rules (`design.md` §10), and begin **Phase 3 — Scheduling Engine** (vehicles, availability, leaves, exclusion-constrained conflict-safe booking, 3-hour cancellation rule, entitlement consumption).

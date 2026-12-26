@@ -43,6 +43,7 @@ const envSchema = z.object({
   SEED_ADMIN_EMAIL: z.string().trim().optional(),
   SEED_ADMIN_NAME: z.string().trim().optional(),
   SEED_ADMIN_PASSWORD: z.string().optional(),
+  UPLOAD_DIR: z.string().trim().min(1).default('./uploads'),
 });
 
 export type AppEnv = Omit<z.infer<typeof envSchema>, 'COOKIE_SECURE'> & {

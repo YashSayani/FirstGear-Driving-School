@@ -92,6 +92,59 @@ export async function apiRequest<T>(
   return payload as T;
 }
 
+export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (inMemoryCsrfToken) {
+    headers['X-CSRF-Token'] = inMemoryCsrfToken;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1${path}`, {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body: formData,
+    });
+  } catch {
+    throw new ApiClientError(
+      0,
+      ERROR_CODES.SERVICE_UNAVAILABLE,
+      'Unable to reach the server. Check your connection and try again.',
+      'network-error',
+    );
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    const errBody = (payload as Partial<ApiErrorResponse> | null)?.error;
+    throw new ApiClientError(
+      response.status,
+      errBody?.code ?? ERROR_CODES.INTERNAL_ERROR,
+      errBody?.message ?? 'Upload failed. Please try again.',
+      errBody?.requestId ?? response.headers.get('x-request-id') ?? 'unknown',
+      errBody?.fieldErrors,
+    );
+  }
+
+  return payload as T;
+}
+
+export function formatInrPaise(paise: number): string {
+  const rupees = paise / 100;
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: rupees % 1 === 0 ? 0 : 2,
+  }).format(rupees);
+}
+
 export function formatIstDateTime(iso: string): string {
   try {
     const date = new Date(iso);

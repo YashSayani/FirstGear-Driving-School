@@ -31,6 +31,7 @@ import { createProgressRouter } from './modules/progress/progress.routes.js';
 import { createReportsRouter } from './modules/reports/reports.routes.js';
 import { createRtoRouter } from './modules/rto/rto.routes.js';
 import { createSchedulingRouter } from './modules/scheduling/scheduling.routes.js';
+import { createSettingsRouter } from './modules/settings/settings.routes.js';
 import { createTheoryRouter } from './modules/theory/theory.routes.js';
 import { createUsersRepository } from './modules/users/users.repository.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
@@ -209,6 +210,10 @@ export function createApp(deps: AppDependencies) {
   apiV1.use(
     '/',
     createSchedulingRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/',
+    createSettingsRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
   );
   apiV1.use(
     '/',

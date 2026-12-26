@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  findHolidayForDate,
   intervalsOverlap,
   isLateCancellation,
   isWithinOperatingHours,
   matchesAvailabilityRules,
+  violatesTravelBuffer,
 } from '../src/modules/scheduling/scheduling.rules.js';
 
 describe('scheduling domain rules (BR-01, BR-02, BR-03)', () => {
@@ -83,5 +85,34 @@ describe('scheduling domain rules (BR-01, BR-02, BR-03)', () => {
         [],
       ),
     ).toBe(true);
+  });
+
+  it('detects configured holiday dates in IST', () => {
+    const holidays = [{ date: '2026-01-26', label: 'Republic Day' }];
+    expect(findHolidayForDate(new Date('2026-01-26T09:00:00+05:30'), holidays)).toEqual(
+      holidays[0],
+    );
+    expect(findHolidayForDate(new Date('2026-01-27T09:00:00+05:30'), holidays)).toBeNull();
+  });
+
+  it('enforces pickup travel buffer only when bufferMinutes > 0', () => {
+    const existing = [
+      {
+        startsAt: new Date('2026-12-28T09:00:00+05:30'),
+        endsAt: new Date('2026-12-28T09:45:00+05:30'),
+      },
+    ];
+    const adjStart = new Date('2026-12-28T09:45:00+05:30');
+    const adjEnd = new Date('2026-12-28T10:30:00+05:30');
+    expect(violatesTravelBuffer(adjStart, adjEnd, existing, 0)).toBe(false);
+    expect(violatesTravelBuffer(adjStart, adjEnd, existing, 15)).toBe(true);
+    expect(
+      violatesTravelBuffer(
+        new Date('2026-12-28T10:00:00+05:30'),
+        new Date('2026-12-28T10:45:00+05:30'),
+        existing,
+        15,
+      ),
+    ).toBe(false);
   });
 });

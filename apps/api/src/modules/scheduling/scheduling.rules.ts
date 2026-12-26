@@ -124,3 +124,46 @@ export function matchesAvailabilityRules(
       end.minutesOfDay <= hhmmToMinutes(r.endTime),
   );
 }
+
+/**
+ * Formats a Date as YYYY-MM-DD in the given IANA timezone.
+ */
+export function formatDateInTimeZone(
+  date: Date,
+  timeZone: string = DEFAULT_SCHOOL_TIMEZONE,
+): string {
+  return getLocalParts(date, timeZone).dateKey;
+}
+
+/**
+ * Returns the matching holiday entry if startsAt falls on a configured holiday date in IST.
+ */
+export function findHolidayForDate<T extends { date: string; label: string }>(
+  startsAt: Date,
+  holidays: T[],
+  timeZone: string = DEFAULT_SCHOOL_TIMEZONE,
+): T | null {
+  if (holidays.length === 0) return null;
+  const dateKey = formatDateInTimeZone(startsAt, timeZone);
+  return holidays.find((h) => h.date === dateKey) ?? null;
+}
+
+/**
+ * Checks whether a candidate [newStart, newEnd) violates the configured travel buffer
+ * against any existing lesson interval [startsAt, endsAt).
+ * With bufferMinutes === 0, adjacent back-to-back lessons are allowed.
+ */
+export function violatesTravelBuffer(
+  newStart: Date,
+  newEnd: Date,
+  existing: Array<{ startsAt: Date; endsAt: Date }>,
+  bufferMinutes: number,
+): boolean {
+  if (bufferMinutes <= 0 || existing.length === 0) return false;
+  const bufferMs = bufferMinutes * 60 * 1000;
+  const bufferedStart = new Date(newStart.getTime() - bufferMs);
+  const bufferedEnd = new Date(newEnd.getTime() + bufferMs);
+  return existing.some((item) =>
+    intervalsOverlap(bufferedStart, bufferedEnd, item.startsAt, item.endsAt),
+  );
+}

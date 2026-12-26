@@ -377,3 +377,37 @@
   - `npm run build` — PASS (exit 0; web bundle `385.80 kB` JS / `13.66 kB` CSS)
 - **Known issues:** Phase 5 is local only (not yet pushed to GitHub).
 - **Next recommended task:** Push Phase 5 to GitHub, then proceed to **Phase 6 — Finance & Billing**.
+
+---
+
+## TASK-014 — Phase 6 Finance & Billing
+- **Date:** 2026-12-26
+- **Task description:** Implement Phase 6 Finance & Billing end-to-end across `packages/shared`, `apps/api`, PostgreSQL (`0010` & `0011`), and `apps/web`: invoices separating `SCHOOL_CHARGE` vs. `GOVT_RTO_FEE`, configurable GST defaulting to `0` bps (`POLICY_PENDING` per `OD-06`), custom installment schedules reconciling to invoice total, due-date extensions preserving `original_due_date`, manual late fees with mandatory reason (never automatic), partial/multiple idempotent offline payments (`CASH`/`CARD`/`UPI`/`OTHER`), row-locked refunds bounded by refundable balance, immutable DB triggers on financial history, server-computed summary distinguishing billed vs. gross collected vs. refunded vs. net collected vs. outstanding vs. overdue, printable receipt view, and Zod validation tests.
+- **Files created:**
+  - `packages/shared`: `src/phase6.ts`, `tests/phase6.test.ts`
+  - `apps/api`: `src/db/schema/phase6.ts`, `drizzle/0010_late_timeslip.sql`, `drizzle/0011_finance_immutability_and_checks.sql`, `drizzle/meta/0010_snapshot.json`, `drizzle/meta/0011_snapshot.json`, `src/modules/finance/finance.routes.ts`
+  - `apps/web`: `src/pages/PaymentsPage.tsx`
+- **Files modified:**
+  - `packages/shared/src/index.ts`
+  - `apps/api/src/db/schema/index.ts`, `apps/api/src/app.ts`, `apps/api/drizzle/meta/_journal.json`
+  - `apps/web/src/components/AppShell.tsx`, `apps/web/src/App.tsx`, `apps/web/src/pages/DashboardPage.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** Applied `0010` & `0011` (**38 tables live**): added `invoices`, `invoice_line_items`, `installments`, `installment_extensions`, `payments`, and `refunds` with `CHECK` constraints (`invoices_total_reconcile_check`, non-negative/positive amounts, `tax_rate_bps BETWEEN 0 AND 5000`, line type & payment method enums) and `prevent_financial_record_mutation()` triggers blocking `UPDATE`/`DELETE` on `payments`, `refunds`, and `installment_extensions`.
+- **API changes:** Added `/api/v1/finance/summary`, `GET/POST /api/v1/invoices`, `POST /api/v1/invoices/:invoiceId/installments`, `POST /api/v1/installments/:installmentId/extensions`, `POST /api/v1/invoices/:invoiceId/late-fees`, `POST /api/v1/payments`, and `POST /api/v1/payments/:paymentId/refunds`.
+- **Security & financial integrity considerations:**
+  - All money stored and validated as integer paise only; client-supplied totals/statuses rejected via strict Zod schemas.
+  - Totals and GST calculated strictly server-side; GST defaults to `0` bps and surfaces `POLICY_PENDING` (`OD-06`).
+  - Payments and refunds require `idempotencyKey` (unique constraint + deduplication returning HTTP `200`).
+  - Refunds lock the parent payment row via `SELECT ... FOR UPDATE` inside a DB transaction to prevent concurrent over-refunding.
+  - `payments`, `refunds`, and `installment_extensions` are immutable at the PostgreSQL trigger level (`BR-07`).
+  - RBAC & branch scoping enforced: `PAYMENT_READ` for reads, `PAYMENT_RECORD_OFFLINE` (Admin/Receptionist) for invoices & offline payments, `INSTALLMENT_EXTEND_DUE_DATE` (Admin only) for installment plans/extensions/manual late fees, `PAYMENT_REFUND` (Admin only) for refunds.
+- **Tests executed and actual results:**
+  - `npm run db:migrate` — PASS (exit 0)
+  - Live PostgreSQL trigger & constraint proof (`verify-phase6-db.mjs`, rolled back cleanly) — PASS (**38 tables**, **12/12** checks blocked: `invoices_total_reconcile_check`, `invoices_subtotal_nonneg_check`, `invoice_lines_type_check`, `invoice_lines_tax_bps_check`, `payments_amount_positive_check`, `payments_idempotency_uidx`, and `UPDATE`/`DELETE` triggers on `payments`, `refunds`, and `installment_extensions`)
+  - `npm run typecheck` — PASS (exit 0)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **47/47 passed**: shared 16, api 29, web 2)
+  - `npm run build` — PASS (exit 0; web bundle `427.98 kB` JS / `13.66 kB` CSS)
+- **Known issues:** Phase 6 is local only (not yet pushed to GitHub). `OD-05` (refund calculation policy) and `OD-06` (GST rates/inclusive-exclusive/CGST-SGST-IGST) remain pending owner confirmation.
+- **Next recommended task:** Commit and push Phase 6 to GitHub (using a generic commit message), then start **Phase 7 — RTO, Theory Tests, Portals, Compensation, Notifications & Optional Payment Gateway**.

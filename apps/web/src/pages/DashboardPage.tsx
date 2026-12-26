@@ -6,6 +6,7 @@ import {
   Car,
   ClipboardList,
   GraduationCap,
+  Wallet,
   Zap,
 } from 'lucide-react';
 import { PERMISSIONS, ROLE_DISPLAY_NAMES } from '@firstgear/shared';
@@ -50,11 +51,20 @@ export function DashboardPage() {
     },
     {
       title: 'Fleet & Vehicles',
-      desc: 'Track dual-control cars and scooters, breakdown holds, and affected future bookings.',
+      desc: 'Track dual-control cars and scooters, compliance documents, maintenance, fuel, incidents, and fines.',
       to: '/vehicles',
       cta: 'Manage vehicles',
       icon: Car,
       show: hasPermission(PERMISSIONS.VEHICLE_READ),
+      primary: false,
+    },
+    {
+      title: 'Payments & Billing',
+      desc: 'Separate school charges from govt/RTO fees, configure custom installments, and record offline payments & refunds.',
+      to: '/payments',
+      cta: 'Open billing',
+      icon: Wallet,
+      show: hasPermission(PERMISSIONS.PAYMENT_READ),
       primary: false,
     },
     {
@@ -74,7 +84,7 @@ export function DashboardPage() {
         kicker={`${roleLabel} workspace`}
         title={`Welcome, ${session.user.fullName}`}
         subtitle={`${session.branches.map((b) => b.name).join(', ') || 'No active branch'} · Pune, Maharashtra (IST)`}
-        actions={<StatusBadge tone="info" label="Phase 3: Scheduling Engine" />}
+        actions={<StatusBadge tone="info" label="Phase 6: Finance & Billing" />}
       />
 
       <section className="fg-hero-banner">
@@ -126,8 +136,8 @@ export function DashboardPage() {
           <StatusBadge tone="warning" label="Policy pending (OD-01 to OD-15)" />
         </div>
         <p className="fg-muted" style={{ margin: '8px 0 0' }}>
-          Attendance/progress assessments, fleet maintenance/fuel/fines, payments &amp; receipts,
-          RTO tracking, and notifications are scheduled for Phases 4–7.
+          RTO licence tracking, theory tests, parent/learner portals, instructor compensation,
+          notifications, and reporting/deployment hardening are scheduled for Phases 7–8.
         </p>
       </div>
     </div>

@@ -71,6 +71,20 @@
       "when": 1798292330386,
       "tag": "0009_phase5_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798294027625,
+      "tag": "0010_late_timeslip",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798294029526,
+      "tag": "0011_finance_immutability_and_checks",
+      "breakpoints": true
     }
   ]
 }

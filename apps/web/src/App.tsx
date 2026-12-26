@@ -11,6 +11,7 @@ import { InstructorsPage } from './pages/InstructorsPage';
 import { LearnerDetailPage } from './pages/LearnerDetailPage';
 import { LearnersPage } from './pages/LearnersPage';
 import { LoginPage } from './pages/LoginPage';
+import { PaymentsPage } from './pages/PaymentsPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SchedulePage } from './pages/SchedulePage';
 import { StaffPage } from './pages/StaffPage';
@@ -63,6 +64,7 @@ export function App() {
             <Route path="/schedule" element={<SchedulePage />} />
             <Route path="/vehicles" element={<VehiclesPage />} />
             <Route path="/vehicles/:vehicleId" element={<VehicleDetailPage />} />
+            <Route path="/payments" element={<PaymentsPage />} />
             <Route path="/courses" element={<CoursesPage />} />
             <Route path="/instructors" element={<InstructorsPage />} />
             <Route path="/staff" element={<StaffPage />} />

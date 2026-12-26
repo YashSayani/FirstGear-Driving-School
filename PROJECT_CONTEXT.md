@@ -99,30 +99,30 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 6. Database Implementation Status
 
-- **Status:** `Phase 1–5 Schema, Migrations, Seed & Constraints Verified on Live PostgreSQL 18.6`
+- **Status:** `Phase 1–6 Schema, Migrations, Seed & Constraints Verified on Live PostgreSQL 18.6`
 - **Local environment:** Single database `firstgear` on `localhost:5432` connected via git-ignored `.env`.
-- **Tables live in PostgreSQL (32):** Phases 1–4 (27) + Phase 5 (`vehicle_documents`, `maintenance_records`, `fuel_records`, `vehicle_incidents`, `traffic_fines`).
-- **Migrations applied (`apps/api/drizzle/`):** `0000`–`0007` (Phases 1–4) + `0008_simple_vulcan.sql` & `0009_phase5_checks.sql` (Phase 5 `CHECK` constraints including DB-level `BR-10` traffic fine evidence check).
-- **Live concurrency proof passed:** Simultaneous overlapping inserts -> `concurrentWins=1`, loser rejected with PostgreSQL `23P01`; back-to-back lessons succeeded; rebooking after cancel succeeded.
+- **Tables live in PostgreSQL (38):** Phases 1–5 (32) + Phase 6 (`invoices`, `invoice_line_items`, `installments`, `installment_extensions`, `payments`, `refunds`).
+- **Migrations applied (`apps/api/drizzle/`):** `0000`–`0009` (Phases 1–5) + `0010_late_timeslip.sql` & `0011_finance_immutability_and_checks.sql` (Phase 6 `CHECK` constraints + `prevent_financial_record_mutation()` triggers on `payments`, `refunds`, and `installment_extensions`).
+- **Live concurrency & integrity proofs passed:** Simultaneous overlapping lesson inserts -> `concurrentWins=1`, loser rejected with `23P01`; Phase 6 DB proof -> **12/12** checks blocked (`invoices_total_reconcile_check`, negative checks, `tax_rate_bps` check, duplicate `payments.idempotency_key`, and `UPDATE`/`DELETE` triggers on `payments`/`refunds`/`installment_extensions`).
 
 ---
 
 ## 7. API Implementation Status
 
-- **Status:** `Phase 1, 2 & 3 Endpoints Implemented`
-- **Phase 3 endpoints added (`/api/v1`):**
-  - `/vehicles` (`GET`, `POST`, `PATCH /:vehicleId/status` returning affected future bookings)
-  - `/instructors/:instructorId/availability` (`GET`, `PUT`), `/instructors/:instructorId/leaves` (`POST` returning affected future bookings)
-  - `/lessons` (`GET` role-scoped, `POST` transactional `BR-01` + `23P01`→`409 SLOT_CONFLICT`, `POST /:id/reschedule`, `POST /:id/cancel` enforcing `BR-03` 3-hour IST rule, `POST /:id/complete` enforcing idempotent single-use ledger consumption)
-  - Phase 4: `GET/PUT /lessons/:lessonId/record` (attendance, outcome `COMPLETED`/`NO_SHOW`/`DISRUPTED`, 9-skill ratings, topics/notes/next steps, Admin-only override with mandatory reason), `GET /learners/:learnerId/progress` (cross-instructor continuity, per-skill latest & average ratings, outcome counts).
-  - Phase 5: `GET /fleet/alerts`, `GET /vehicles/:vehicleId/fleet` (server-computed operating cost summary), `POST /vehicles/:vehicleId/{documents,maintenance,fuel,incidents,fines}`, `PATCH /traffic-fines/:fineId` (`BR-10` evidence enforced).
+- **Status:** `Phases 1–6 Endpoints Implemented`
+- **Endpoints added across Phases 3–6 (`/api/v1`):**
+  - Phase 3: `/vehicles` (`GET`, `POST`, `PATCH /:vehicleId/status`), `/instructors/:instructorId/availability`, `/instructors/:instructorId/leaves`, `/lessons` (`GET`, `POST`, `POST /:id/reschedule`, `POST /:id/cancel`, `POST /:id/complete`).
+  - Phase 4: `GET/PUT /lessons/:lessonId/record`, `GET /learners/:learnerId/progress`.
+  - Phase 5: `GET /fleet/alerts`, `GET /vehicles/:vehicleId/fleet`, `POST /vehicles/:vehicleId/{documents,maintenance,fuel,incidents,fines}`, `PATCH /traffic-fines/:fineId`.
+  - Phase 6: `GET /finance/summary`, `GET/POST /invoices`, `POST /invoices/:invoiceId/installments`, `POST /installments/:installmentId/extensions`, `POST /invoices/:invoiceId/late-fees`, `POST /payments`, `POST /payments/:paymentId/refunds`.
 
 ---
 
 ## 8. UI/UX Implementation Status
 
-- **Status:** `Figma Make Design System Verified & Ported to apps/web (Phases 1–3)`
+- **Status:** `Figma Make Design System Verified & Ported to apps/web (Phases 1–6)`
 - **Verified source:** `FirstGear_figma/src/index.css` and `FirstGear_figma/src/App.tsx` (exact `--color-rail: #102c2e`, amber geometric `FG` SVG mark, `RoadArt` SVG, Inter `400–800`, split-screen auth, collapsible dark rail sidebar with grouped `OPERATIONS` / `MANAGEMENT` sections, amber active icons, sticky breadcrumb topbar & avatar dropdown, pill badges with icon+text, soft table headers `#f5f8f6`, `favicon.png`).
+- **Phase 6 UI added:** `PaymentsPage.tsx` (summary KPI cards, invoice list separating school charges vs. govt/RTO fees, GST `POLICY_PENDING` badge per `OD-06`, Create Invoice modal, idempotent Record Offline Payment modal, Custom Installment Plan modal, Extend Due Date modal preserving original due date, Manual Late Fee modal, Issue Refund modal bounded by refundable balance, and printable Receipt modal), wired into `AppShell`, `App`, and `DashboardPage`.
 - **Real data only:** Figma prototype's synthetic demo buttons and mock datasets were intentionally **not** copied into production screens; all UI views remain wired to live PostgreSQL/Express APIs with real auth/CSRF/RBAC.
 
 ---
@@ -285,18 +285,18 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 16. Latest Completed Task
 
-- **Task ID:** `TASK-013` (2026-12-26)
-- **Summary:** Implemented Phase 5 — Fleet Operations (`vehicle_documents`, `maintenance_records`, `fuel_records`, `vehicle_incidents`, `traffic_fines`, migrations `0008` & `0009` with DB-level `BR-10` check, `/fleet/alerts`, `/vehicles/:id/fleet` operating-cost summary, `VehicleDetailPage`, and fleet alert banner on `VehiclesPage`). All checks passing (`43/43` tests).
+- **Task ID:** `TASK-014` (2026-12-26)
+- **Summary:** Implemented Phase 6 — Finance & Billing end-to-end (`invoices`, `invoice_line_items`, `installments`, `installment_extensions`, `payments`, `refunds`, migrations `0010` & `0011` with `CHECK` constraints and append-only DB triggers, `/finance/summary`, `/invoices`, `/installments/:id/extensions`, `/invoices/:id/late-fees`, `/payments`, `/payments/:id/refunds`, `PaymentsPage` with printable receipt, and `phase6.test.ts`). Live DB proof passed (12/12 checks, 38 tables, clean rollback), `typecheck`/`lint`/`build` passed, and **47/47** tests passed.
 
 ---
 
 ## 17. Current Development Status
 
-**`Phase 5 Fleet Operations Implemented & Migrated on PostgreSQL 18.6 — Phases 1–4 on GitHub (d4d49e6); Phase 5 local ready for push`**
+**`Phase 6 Finance & Billing Implemented & Verified on PostgreSQL 18.6 — Phases 1–5 on GitHub (3b84c89); Phase 6 local ready for push`**
 
 ---
 
 ## 18. Recommended Next Task
 
-1. Push Phase 5 to GitHub (`https://github.com/YashSayani/FirstGear-Driving-School`) after secret check.
-2. Proceed to **Phase 6 — Finance & Billing** (invoices separating school vs. government/RTO fees, configurable GST, partial/multiple offline payments, custom installment schedules, due-date extensions, manual late fees, receipts, linked immutable refunds, and financial reports distinguishing collected vs. billed vs. outstanding).
+1. Push Phase 6 to GitHub (`https://github.com/YashSayani/FirstGear-Driving-School`) after secret check (using a generic commit message).
+2. Proceed to **Phase 7 — RTO & Learner Licence Workflow, Theory Practice Tests, Parent/Learner Portals, Instructor Compensation, Notifications, and Optional Payment Gateway**.

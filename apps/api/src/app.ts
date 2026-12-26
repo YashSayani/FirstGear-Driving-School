@@ -20,6 +20,7 @@ import { createBranchesRouter } from './modules/branches/branches.routes.js';
 import { createCoursesRouter } from './modules/courses/courses.routes.js';
 import { createDocumentsRouter } from './modules/documents/documents.routes.js';
 import { createEnquiriesRouter } from './modules/enquiries/enquiries.routes.js';
+import { createFinanceRouter } from './modules/finance/finance.routes.js';
 import { createFleetRouter } from './modules/fleet/fleet.routes.js';
 import { createInstructorsRouter } from './modules/instructors/instructors.routes.js';
 import { createLearnersRouter } from './modules/learners/learners.routes.js';
@@ -194,6 +195,10 @@ export function createApp(deps: AppDependencies) {
   apiV1.use(
     '/',
     createFleetRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/',
+    createFinanceRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
   );
   apiV1.use(
     '/',

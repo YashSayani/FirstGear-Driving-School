@@ -15,6 +15,7 @@ import {
   ScrollText,
   UserCheck,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { PERMISSIONS, ROLE_DISPLAY_NAMES } from '@firstgear/shared';
 import { useAuth } from '../auth/AuthContext';
@@ -26,6 +27,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/learners': 'Learners',
   '/schedule': 'Schedule',
   '/vehicles': 'Vehicles',
+  '/payments': 'Payments & Billing',
   '/courses': 'Courses',
   '/instructors': 'Instructors',
   '/staff': 'Staff & Roles',
@@ -92,6 +94,12 @@ export function AppShell() {
       label: 'Vehicles',
       icon: Car,
       show: hasPermission(PERMISSIONS.VEHICLE_READ),
+    },
+    {
+      to: '/payments',
+      label: 'Payments',
+      icon: Wallet,
+      show: hasPermission(PERMISSIONS.PAYMENT_READ),
     },
   ].filter((item) => item.show);
 

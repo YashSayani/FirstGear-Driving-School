@@ -477,3 +477,285 @@
   - `npm run build` — PASS (exit 0; web bundle `477.24 kB` JS / `13.66 kB` CSS)
 - **Known issues:** Phase 8 is local only (not yet pushed). `zod` v4 upgrade, staging restore drill (`psql`), Admin MFA, external providers, malware scanning, and owner decisions `OD-01`–`OD-15` remain pre-production items.
 - **Next recommended task:** Commit and push Phase 8 (generic commit message), then work through owner sign-offs (`OD-01`–`OD-15`) and pre-production deployment hardening.
+
+---
+
+## TASK-017 — UI/UX Interactive Polish & Audit Fixes
+- **Date:** 2026-12-26
+- **Task description:** Implement high-priority UI/UX audit findings from `ui_ux_audit_report.md` across `apps/web` with zero new npm dependencies.
+- **Files created:**
+  - `apps/web/src/components/Modal.tsx` (reusable accessible modal with `Escape`, backdrop click, scroll lock, and return focus)
+  - `apps/web/src/components/Toast.tsx` (`ToastProvider` + `useToast` live notifications)
+  - `apps/web/src/components/CommandPalette.tsx` (`Ctrl+K` / `⌘K` RBAC-filtered quick jump)
+- **Files modified:**
+  - `apps/web/src/api/client.ts` (added `todayIstIso()`)
+  - `apps/web/src/index.css` (login hero SVG mask + scrim, mobile hero tightening, `@media print` rules for clean receipts/PDFs, responsive form grids `.fg-form-grid-2`/`.fg-line-item-row`/`.fg-inst-row`, filter chips, topbar bell badge, toast stack, command palette, mobile `"More"` bottom sheet, subtle card hover lift)
+  - `apps/web/src/components/AppShell.tsx` (4 sidebar groups, `/vehicles/:id` breadcrumb, `Ctrl+K` button, live unread notification bell badge, mobile `"More"` bottom sheet exposing all permitted routes at `390px`)
+  - `apps/web/src/App.tsx` (wrapped with `<ToastProvider>`)
+  - `apps/web/src/pages/DashboardPage.tsx` (interactive card hover lift)
+  - `apps/web/src/pages/PaymentsPage.tsx` (status filter chips, search box, responsive modal grids, `todayIstIso()`, toast feedback)
+  - `apps/web/src/pages/{RtoPage,TheoryPage,NotificationsPage,CompensationPage,ReportsPage}.tsx` (skeleton loaders, `todayIstIso()`, error handling, toast feedback, responsive grids)
+  - `apps/web/src/pages/{AuditLogPage,CoursesPage,EnquiriesPage,InstructorsPage,LearnersPage,SchedulePage,StaffPage,VehiclesPage}.tsx` (standardized on `<PageHeader>`)
+  - `apps/web/src/pages/{SchedulePage,VehicleDetailPage}.tsx` (`todayIstIso()` date defaults)
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None
+- **API changes:** None (reuses existing `/notifications` for topbar unread badge)
+- **Security considerations:** `CommandPalette` filters routes strictly by `hasPermission`; zero new dependencies added; zero auth/CSRF/RBAC controls altered.
+- **Tests executed and actual results:**
+  - `npm run test` — PASS (exit 0; **58/58 passed**: shared 23, api 33, web 2)
+  - `npm run typecheck --workspace=@firstgear/web`, `npm run lint`, `npm run build --workspace=@firstgear/web` — verified after final type/lint cleanup.
+- **Known issues:** Changes are local only (not yet pushed). Remaining future enhancements in `ui_ux_audit_report.md`: visual Day/Week calendar grid on `SchedulePage`, Dashboard/Reports charts, and minor missing edit dialogs (availability/leave, reschedule, learner edit, follow-up, guardian links UI).
+- **Next recommended task:** Visually review updated screens (and commit/push when satisfied), then optionally build the visual Schedule Calendar grid or Dashboard charts.
+
+---
+
+## TASK-018 — Slice 1: Design Tokens & Flat Dispatch-Desk Primitives
+- **Date:** 2026-12-26
+- **Task description:** Implement approved Slice 1 from `dispatch_desk_redesign_plan.md`: WCAG `3:1+` input borders (`#7d8a87`), dark text on amber token (`--fg-accent-ink`), `tabular-nums`, flat surfaces (removed gradients, hover lifts, heavy shadows, nested-card table borders), `SessionMeter` (`Used / Reserved / Available`), `SideDrawer`, global offline status banner, token cleanup in `Brand.tsx` & `AppShell.tsx`, `caret-color` fix on non-editable UI, and modal migration on `CoursesPage`, `LearnersPage`, `TheoryPage`, and `CompensationPage` (adding missing `aria-label`s).
+- **Files created:**
+  - `apps/web/src/components/SessionMeter.tsx`
+  - `apps/web/src/components/SideDrawer.tsx`
+- **Files modified:**
+  - `apps/web/src/index.css`
+  - `apps/web/src/components/Brand.tsx`, `apps/web/src/components/AppShell.tsx`
+  - `apps/web/src/pages/{CoursesPage,LearnersPage,TheoryPage,CompensationPage}.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None
+- **API changes:** None
+- **Security considerations:** Zero new dependencies; real API data & RBAC preserved unchanged.
+- **Tests executed and actual results:**
+  - `npm run typecheck` — PASS (exit 0)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **58/58 passed**: shared 23, api 33, web 2)
+  - `npm run build --workspace=@firstgear/web` — PASS (exit 0; `487.82 kB` JS / `21.86 kB` CSS)
+  - Browser check (`/login` at `390×844` & `1440×900`) — PASS (zero overflow, zero uncaught console errors, `#7d8a87` input borders via active stylesheet, flat `rgba(16,44,46,0.78)` hero copy backing).
+- **Known issues:** Remaining 23 hand-rolled modals in `EnquiriesPage`, `InstructorsPage`, `LearnerDetailPage`, `PaymentsPage`, `RtoPage`, `SchedulePage`, `StaffPage`, and `VehiclesPage` remain to be migrated as those role slices execute. Authenticated screens could not be verified live in the built-in browser pane without signing in there.
+- **Next recommended task:** Await approval for **Slice 2: Admin / Owner Dispatch Desk** (triage queue + inline vehicle breakdown reassignment drawer).
+
+---
+
+## TASK-019 — Slice 2: Admin / Owner Dispatch Desk & Breakdown Reassignment Drawer
+- **Date:** 2026-12-26
+- **Task description:** Implement approved Slice 2 from `dispatch_desk_redesign_plan.md`: replace the generic hero banner and identical 5-card stat grid on `DashboardPage` with a flat **Action Triage Queue** first + compact bordered `tabular-nums` summary strip second + quick-link row; migrate `VehiclesPage` modals to `<Modal>` and add an inline `SideDrawer` for reassigning affected future bookings to matching `AVAILABLE` vehicles.
+- **Files created:** None
+- **Files modified:**
+  - `apps/web/src/index.css` (`.fg-triage-*`, `.fg-summary-strip`, `.fg-summary-cell`, `.fg-quick-links`, mobile `640px` stacking)
+  - `apps/web/src/pages/DashboardPage.tsx` (prioritized triage queue across breakdowns, maintenance, overdue installments, expired/expiring vehicle docs, open incidents, unassigned traffic fines, LL expiry, pending enquiries)
+  - `apps/web/src/pages/VehiclesPage.tsx` (`<Modal>` migration + non-modal `SideDrawer` calling `POST /api/v1/lessons/:id/reschedule` with matching `AVAILABLE` replacement vehicles + reason + conflict error retention)
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None
+- **API changes:** None (reuses existing `/reports/overview`, `/fleet/alerts`, `/vehicles`, `/rto/cases`, and `POST /lessons/:id/reschedule`).
+- **Security considerations:** No new dependencies; `DashboardPage` gates `/reports/overview` & `/rto/cases` by `REPORT_VIEW` so non-staff roles do not fire unauthorized requests; vehicle reassignment checks `LESSON_RESCHEDULE` permission and relies on backend atomic exclusion constraints (`23P01`).
+- **Tests executed and actual results:**
+  - `npm run typecheck` — PASS (exit 0)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **58/58 passed**: shared 23, api 33, web 2)
+  - `npm run build --workspace=@firstgear/web` — PASS (exit 0; `493.20 kB` JS / `23.58 kB` CSS)
+- **Known issues:** Changes are local only (not yet pushed). Authenticated dashboard & drawer could not be screenshotted in the built-in browser pane without signing in there.
+- **Next recommended task:** Await approval for **Slice 3: Receptionist Front-Desk Flow** (Enquiry follow-up logger, Learner profile edit, direct `Create invoice` CTA from enrolment, Guardian links/consent UI, `SessionMeter` on `LearnerDetailPage`, debounced search).
+
+---
+
+## TASK-020 — Slice 3: Receptionist Front-Desk Flow & SessionMeter
+- **Date:** 2026-12-26
+- **Task description:** Implement approved Slice 3 from `dispatch_desk_redesign_plan.md`: close enquiry→enrolment→invoice→payment friction and integrate `SessionMeter` + Guardian consent links UI.
+- **Files created:** None
+- **Files modified:**
+  - `apps/web/src/pages/EnquiriesPage.tsx` (follow-up logger `<Modal>` calling `POST /enquiries/:id/followups`, 300ms debounced search, `<Modal>` migration for New/Convert enquiry, `useToast()`)
+  - `apps/web/src/pages/LearnersPage.tsx` (300ms debounced search)
+  - `apps/web/src/pages/LearnerDetailPage.tsx` (`SessionMeter` per enrolment with `"Policy pending (reservation rule)"` note on `PRACTICAL`, Edit Profile `<Modal>` calling `PATCH /learners/:id`, direct `Create invoice` CTAs with `?learnerId=&enrolmentId=`, Guardian Links & Consent panel calling `GET/POST /learners/:id/guardians` and `POST /guardian-links/:id/revoke`, Reject Document `<Modal>`)
+  - `apps/web/src/pages/PaymentsPage.tsx` (deep-link prefill of Create Invoice modal from `?learnerId=&enrolmentId=`, flat `.fg-summary-strip` replacing 5-card KPI grid)
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None
+- **API changes:** None (reuses existing Phase 2, 6 & 7 endpoints).
+- **Security considerations:** Guardian link modal defaults `canViewPayments` off (`false`) and requires explicit `consentNotes`; revoking requires `USER_MANAGE` (`BR-09`); no new dependencies added.
+- **Tests executed and actual results:**
+  - `npm run typecheck` — PASS (exit 0)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **58/58 passed**: shared 23, api 33, web 2)
+  - `npm run build --workspace=@firstgear/web` — PASS (exit 0; `506.55 kB` JS / `23.58 kB` CSS)
+- **Known issues:** Vite reports an informational `>500 kB` chunk warning (route-level code splitting can be added later). Authenticated screens could not be screenshotted in the built-in browser pane without signing in there.
+- **Next recommended task:** Await approval for **Slice 4: Schedule Dispatch Grid** (Instructor × Time 06:00–20:00 IST grid, live current-time line, clickable free gaps, conflict reasons in place, `SideDrawer` keeping calendar visible, explicit `< 3h` late-cancellation warning, and reschedule workflow).
+
+---
+
+## TASK-021 — Slices 4–6: Schedule Dispatch Grid, Instructor/Learner/Parent Homes & Vehicle Tabs
+- **Date:** 2026-12-26
+- **Task description:** Implement approved Slices 4, 5, and 6 from `dispatch_desk_redesign_plan.md` plus Slice 7 build/lint/test verification.
+- **Files created:** None
+- **Files modified:**
+  - `apps/web/src/index.css` (`.fg-grid-wrap`, `.fg-dispatch-*`, `.fg-now-line`, `.fg-rate-pill`, `.fg-next-lesson-card`, `.fg-tabs`, `.fg-stepper`, `.fg-agenda-*`, `.fg-late-callout`, `.fg-early-callout`)
+  - `apps/web/src/pages/SchedulePage.tsx` (Instructor × Time `06:00–20:00 IST` grid, live `NOW` line, clickable free gaps, non-modal `SideDrawer` for booking/rescheduling/details keeping calendar visible, tap-first topic chips + `44px` 1–5 skill rating pills, explicit `< 3h` amber-dark-text cancellation warning, Agenda view for mobile)
+  - `apps/web/src/pages/DashboardPage.tsx` (role-aware landing views: Admin/Receptionist Dispatch Desk triage queue, Instructor `Next Lesson` card + thumb-reach `Start` + queue, Learner 5-second Home with `SessionMeter` + Licence Journey stepper, Parent read-only portal view per `BR-09`)
+  - `apps/web/src/pages/VehicleDetailPage.tsx` (flat `.fg-summary-strip` + underline tabs: `Docs`, `Maintenance`, `Fuel`, `Incidents`, `Fines`)
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None
+- **API changes:** None (reuses existing Phase 2–8 endpoints).
+- **Security considerations:** Zero new dependencies; `Parent` home is strictly read-only with zero mutating CTAs; real API auth/RBAC/CSRF/DB exclusion constraints preserved unchanged.
+- **Tests executed and actual results:**
+  - `npm run typecheck` — PASS (exit 0; 0 errors across `shared`, `api`, `web`)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **58/58 passed**: shared 23, api 33, web 2)
+  - `npm run build` — PASS (exit 0; all 3 workspaces; `web` bundle `523.89 kB` JS / `27.94 kB` CSS)
+- **Known issues:** Remaining items for future polish: migrate remaining raw modals on `InstructorsPage`, `RtoPage`, `StaffPage`, and `PaymentsPage` to shared `<Modal>`; add route-level lazy code splitting to resolve Vite's informational `>500 kB` chunk warning; wire Learner Home `SessionMeter` & Licence Journey stepper directly to learner-specific API endpoints once learner accounts are provisioned; test authenticated views live across all 5 roles with real users.
+- **Next recommended task:** Commit and push all Dispatch Desk UI/UX slices (generic commit message, keeping `FirstGear_figma/` untracked), then conduct live multi-role testing with real users.
+
+---
+
+## TASK-022 — Critical Security & Financial Integrity Fixes (Isolated `firstgear_test` DB)
+- **Date:** 2026-12-26
+- **Task description:** Reproduce and fix P0 critical security, booking, and financial integrity defects using TDD (failing integration test first, root-cause server fix, passing verification, full suite) strictly against isolated PostgreSQL database `firstgear_test` (`firstgear` untouched). Committed each fix separately.
+- **Files created:**
+  - `apps/api/src/modules/auth/scope.ts`
+  - `apps/api/tests/phase1.critical.integration.test.ts`
+- **Files modified:**
+  - `apps/api/src/modules/learners/{learners.helpers,learners.routes}.ts`
+  - `apps/api/src/modules/documents/documents.routes.ts`
+  - `apps/api/src/modules/scheduling/scheduling.routes.ts`
+  - `apps/api/src/modules/progress/progress.routes.ts`
+  - `apps/api/src/modules/finance/finance.routes.ts`
+  - `apps/api/src/modules/rto/rto.routes.ts`
+  - `apps/api/src/modules/guardians/guardians.routes.ts`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Implementation details:**
+  - **Fix 1 (`88bc23b`, `SEC-02`, `SEC-03`, `SEC-06`, `PAR-04`):** Added centralized deny-by-default helper `resolveAccessibleLearnerIds` / `assertLearnerAccessible` in `scope.ts` (Learner: own `learners.user_id`; Instructor: assigned via `lessons`; Parent: active unrevoked `guardian_links` + optional consent flag; unknown/unlinked: `[]`). Applied to `GET /learners`, `GET /learners/:id`, `POST /learners/:id/documents`, `GET /documents/:id/download`, `GET /lessons`, `GET /lessons/:id/record`, `GET /learners/:id/progress`, `GET /finance/summary`, `GET /invoices`, `GET /rto/cases`, and `GET /learners/:id/guardians`.
+  - **Fix 2 (`0a2cece`, `BOOK-13`):** Added server-time guard in `validateBookingEligibility` (`input.startsAt.getTime() <= Date.now()`) rejecting past-start bookings (`POST /lessons`) and past-start reschedules (`POST /lessons/:id/reschedule`) with `400 VALIDATION_ERROR`.
+  - **Fix 3 (`PAY-02`):** Moved invoice lookup inside the `POST /payments` transaction with `SELECT ... FROM invoices WHERE id = ... FOR UPDATE`, re-checked idempotency key under the lock, computed `outstandingPaise = total_paise - (sum(payments) - sum(refunds))`, and rejected overpayments with `409 CONFLICT` so concurrent payments cannot exceed invoice total.
+- **Database changes:** Created and migrated isolated `firstgear_test` database (no schema changes; `firstgear` untouched).
+- **API changes:** Tightened authorization scoping and server-side validation/locking on existing endpoints listed above; no route signature changes.
+- **Security considerations:**
+  - Verified deny-by-default object-level scoping across Learner, Instructor, Parent (including revoked link & `can_view_payments=false`), and unauthenticated document download (`401`).
+  - Verified `POST /payments` rejects overpayments and serializes concurrent payments (`[201, 409]`).
+  - Verified `LES-01/LES-02` single session consumption, `CAN-01/02/03` server-time 3-hour cutoff (`3h1m`→`false`, `3h0m`→`false`, `2h59m`→`true`), and `PAY-07` concurrent refunds (`[201, 409]`).
+  - Zero new dependencies; zero owner policy values invented (all 7 blank decisions remain `Policy pending`).
+- **Tests executed and actual results:**
+  - **Database used:** `firstgear_test` (integration test asserts `current_database().endsWith('_test')`); unit tests use no database.
+  - **Reproduction failures confirmed before fixes:**
+    - `SEC-02`, `SEC-03`, `PAR-04` leaked cross-learner records prior to Fix 1.
+    - `BOOK-13` returned `201` instead of `400` on `2025-01-10T09:00:00+05:30` prior to Fix 2.
+    - `PAY-02` returned `201` instead of `409` on `300001 > 300000` prior to Fix 3.
+  - **After Fix 1:** `phase1.critical.integration.test.ts` — 7/9 passed (`BOOK-13` & `PAY-02` failing as expected).
+  - **After Fix 2:** `phase1.critical.integration.test.ts` — 8/9 passed (`PAY-02` failing as expected).
+  - **After Fix 3:** `phase1.critical.integration.test.ts` — **9/9 passed** (1.59s).
+  - `npm run typecheck` — PASS (exit 0; `shared`, `api`, `web`)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **67/67 passed**: `shared` 23/23, `api` 42/42, `web` 2/2)
+  - `npm run build` — PASS (exit 0; `web` bundle `523.89 kB` JS / `27.94 kB` CSS)
+- **Known issues:**
+  - Earlier Dispatch Desk UI/UX edits (Slices 1–6) and `PROJECT_CONTEXT.md`/`TASK_LOG.md` updates remain uncommitted locally; `FirstGear_figma/` remains untracked.
+  - Commits are local only (not yet pushed to GitHub).
+  - `zod <4.6.6` (`GHSA-mrhx-c7xc-m3w5`) still requires a breaking major upgrade to Zod v4.
+  - All 7 owner policy questions remain blank (`Policy pending`).
+- **Next recommended task:** Await owner approval before starting **Phase 2: Booking and Policy** remediation (`BOOK-05`, `SET-01`, `NOT-01`, `NOT-02`, plus owner-decided policy rules).
+
+---
+
+## TASK-023 — Configurable Booking Policy, Audited Admin Settings & Deduplicated Notifications
+- **Date:** 2026-12-26
+- **Task description:** Implement approved Phase 2 QA remediation (`BOOK-05`, `SET-01`, `NOT-01`, `NOT-02`) with TDD against isolated PostgreSQL database `firstgear_test` (`firstgear` untouched), keeping all undecided owner rules (`BOOK-09`, `CAN-06`, `CAN-07`, `PAY-09`, `AUTH-05` email provider) strictly `Policy pending`.
+- **Files created:**
+  - `packages/shared/src/settings.ts`
+  - `apps/api/src/modules/settings/{settings.service,settings.routes}.ts`
+  - `apps/api/src/modules/notifications/notifications.service.ts`
+  - `apps/api/tests/phase2.booking-policy.integration.test.ts`
+  - `apps/web/src/pages/SettingsPage.tsx`
+- **Files modified:**
+  - `packages/shared/src/index.ts`
+  - `apps/api/src/modules/scheduling/{scheduling.rules,scheduling.routes}.ts`
+  - `apps/api/src/modules/notifications/notifications.routes.ts`
+  - `apps/api/src/app.ts`
+  - `apps/api/package.json` (`--no-file-parallelism` so DB integration test files don't race on `firstgear_test`)
+  - `apps/api/tests/scheduling.rules.test.ts`
+  - `apps/web/src/{App.tsx,components/AppShell.tsx,pages/NotificationsPage.tsx}`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Implementation details:**
+  - Reused existing `school_settings` table (no migration needed; respects `school_settings_status_check` allowing `PENDING_POLICY` / `CONFIRMED`).
+  - Added branch-scoped `GET/PATCH /api/v1/settings` (`SETTINGS_READ` / `SETTINGS_MANAGE` + CSRF), audited via `settings.updated`, returning `flaggedConflicts` for future active lessons overlapping newly added holidays or updated operating hours, plus read-only `pendingPolicies`.
+  - Updated `validateBookingEligibility` to enforce dynamic `operating_hours`, `holidays`, and `pickup_travel_buffer_minutes` (`0` allows back-to-back; `> 0` blocks tighter gaps for same instructor or vehicle with `409 SLOT_CONFLICT`, excluding self on reschedule).
+  - Added atomic, deduplicated `IN_APP` notifications (`onConflictDoNothing` on `dedup_key`) on `BOOKED`, `RESCHEDULED` (notifying both previous and new instructor on swap), and `CANCELLED` strictly to learner, instructor(s), and active unrevoked schedule-consented guardians (`NOT-01`).
+  - Added `POST /api/v1/notifications/dispatch-reminders` (`SETTINGS_MANAGE` + CSRF) targeting active blocking lessons in tomorrow's `Asia/Kolkata` IST window only, deduplicated per `(lesson, date, recipient)` (`NOT-02`), plus Admin button in `NotificationsPage.tsx`.
+- **Database changes:** None (reused `school_settings` and `notifications`). Tested strictly on `firstgear_test`.
+- **API changes:** Added `GET /api/v1/settings`, `PATCH /api/v1/settings`, and `POST /api/v1/notifications/dispatch-reminders`.
+- **Security considerations:**
+  - Settings read/write gated by `SETTINGS_READ` / `SETTINGS_MANAGE` + CSRF; non-admins return `403`.
+  - Reminder dispatch gated by `SETTINGS_MANAGE` + CSRF and audited (`notification.reminders_dispatched`).
+  - Unconsented or revoked guardians never receive lesson notifications or reminders.
+  - Zero new dependencies; no invented policy values; `AUTH-05` email provider remains unconfigured.
+- **Tests executed and actual results:**
+  - **Database used:** `firstgear_test` (`firstgear` untouched).
+  - **Baseline before implementation:** `phase2.booking-policy.integration.test.ts` — 5/5 failed (`404` missing routes, empty notification arrays).
+  - **After implementation:** `phase2.booking-policy.integration.test.ts` — **5/5 passed** (`1.07s`).
+  - `npm run typecheck` — PASS (exit 0; `shared`, `api`, `web`)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **74/74 passed**: `shared` 23/23, `api` 49/49, `web` 2/2)
+  - `npm run build` — PASS (exit 0; `web` bundle `536.54 kB` JS / `27.94 kB` CSS)
+- **Known issues:**
+  - `App.tsx`, `AppShell.tsx`, `NotificationsPage.tsx`, `PROJECT_CONTEXT.md`, and `TASK_LOG.md` remain uncommitted alongside earlier local Dispatch Desk UI/UX edits (avoiding mixing unrelated UI/UX edits into backend commits). `FirstGear_figma/` remains untracked.
+  - All undecided owner policies (`BOOK-09`, `CAN-06`, `CAN-07`, `PAY-09`, `AUTH-05` email provider) remain `Policy pending`.
+  - `zod <4.6.6` (`GHSA-mrhx-c7xc-m3w5`) still requires a breaking major upgrade to Zod v4.
+- **Next recommended task:** Await owner approval before starting **Phase 3: Missing Features** remediation.
+
+---
+
+## TASK-024 — Missing Features Implementation & Backend/Ops QA Verification
+- **Date:** 2026-12-26
+- **Task description:** Execute approved Phase 3 (missing features) and Phase 4 (load test, backup/restore verification, and final QA matrix recount) strictly on isolated databases `firstgear_test` and `firstgear_restore_check` (`firstgear` untouched), preserving undecided policy items (`VEH-03`, `ENR-08`, `BOOK-09`, `CAN-06`, `CAN-07`, `PAY-09`, `AUTH-05`) as `Policy pending`.
+- **Files created:**
+  - `packages/shared/src/imports.ts`
+  - `apps/api/drizzle/0014_qa_missing_features.sql`
+  - `apps/api/src/db/seed-test-accounts.ts`
+  - `apps/api/src/modules/imports/imports.routes.ts`
+  - `apps/api/tests/phase3.missing-features.integration.test.ts`
+- **Files modified:**
+  - `packages/shared/src/{index,phase3,phase4,phase8}.ts`
+  - `apps/api/drizzle/meta/_journal.json`
+  - `apps/api/src/db/schema/{phase3,phase4}.ts`
+  - `apps/api/src/modules/auth/scope.ts`
+  - `apps/api/src/modules/progress/progress.routes.ts`
+  - `apps/api/src/modules/notifications/notifications.service.ts`
+  - `apps/api/src/modules/scheduling/scheduling.routes.ts`
+  - `apps/api/src/modules/reports/reports.routes.ts`
+  - `apps/api/src/app.ts`
+  - `apps/web/src/pages/{DashboardPage,InstructorsPage,ReportsPage,SchedulePage}.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Implementation details:**
+  - `PROG-01`: added `lesson_records.private_notes`, stripped server-side (`null`) for `LEARNER`/`PARENT` callers on both `GET /lessons/:id/record` and `GET /learners/:id/progress`; separated UI fields in `SchedulePage.tsx`.
+  - `LEAD-06`: nullable `lessons.enrolment_id`/`learner_id` with `lessons_subject_check` CHECK constraint + `POST /api/v1/enquiries/:enquiryId/trial` keeping `trialFeeStatus: 'POLICY_PENDING'`.
+  - `BOOK-14`: optional `preferred_instructor_note` persisted & shown as preference (not guarantee).
+  - `REP-03`: optional IST `dateFrom`/`dateTo` filter on `GET /reports/overview` and `GET /reports/export` + date inputs in `ReportsPage.tsx`.
+  - `NFR-04`: `POST /api/v1/admin/import-opening-balances` with `dryRun`, full row validation, atomic rollback on any error, and audited commit.
+  - `AUTH-01`: safe non-production `seed-test-accounts.ts` reading `SEED_TEST_PASSWORD` from env.
+  - `PAR-01`: live linked lessons & progress links on Parent read-only Home (`DashboardPage.tsx`).
+  - `INS-01`/`INS-02`: weekly availability & emergency leave `SideDrawer` on `InstructorsPage.tsx`.
+  - `LES-07`: `localStorage` draft autosave (`fg_lesson_draft:${lessonId}`) clearing on server save.
+  - `LES-08`: filtered out `CLUTCH_CONTROL` & `GEAR_SHIFTING` for `TWO_WHEELER` lessons in `SchedulePage.tsx`.
+- **Database changes:** Added & applied `0014_qa_missing_features.sql` strictly to `firstgear_test` (NOT yet applied to `firstgear`).
+- **API changes:** Added `POST /api/v1/enquiries/:enquiryId/trial`, `POST /api/v1/admin/import-opening-balances`, and `dateFrom`/`dateTo` query params on `/reports/overview` and `/reports/export`.
+- **Security considerations:**
+  - `privateNotes` stripped server-side for `LEARNER` and `PARENT` (never merely hidden in CSS).
+  - `seed-test-accounts.ts` refuses `NODE_ENV === 'production'` and rejects hardcoded passwords.
+  - Opening-balance importer gated by `SETTINGS_MANAGE` + CSRF + atomic transaction + audit log.
+  - Zero new dependencies added.
+- **Tests executed and actual results:**
+  - `phase3.missing-features.integration.test.ts` (`firstgear_test`) — **4/4 passed** (`1.15s`).
+  - `npm run typecheck` — **PASS** (exit 0: `shared`, `api`, `web`).
+  - `npm run lint` — **PASS** (exit 0; 0 errors, 0 warnings).
+  - `npm run test` — **PASS** (**78/78**: `shared` 23/23, `api` 53/53, `web` 2/2).
+  - `npm run build` — **PASS** (exit 0; `web` `547.45 kB` JS / `27.94 kB` CSS).
+  - `NFR-03` backup/restore drill (`nfr03-backup-restore.mjs`): `pg_dump` `firstgear_test` → `psql` clean `firstgear_restore_check` → **46/46 tables matched, 0 mismatches** (cleaned up).
+  - `NFR-02` load & concurrency (`nfr02-load-check.mjs`, `firstgear_test`): **1,440 learners + 1,440 enrolments** (`58 ms` insert, `1.33 ms` paginated query, `8.41 ms` agg) + **10 concurrent bookings → 1 win / 9 `23P01`**.
+  - Final QA matrix count (`count-qa-rows.mjs`): **117 rows — 74 `PASS`, 0 `FAIL`, 17 `PARTIAL`, 26 `NOT RUN`** (`0` duplicates).
+- **Known issues:**
+  - Interactive signed-in browser checks across all 5 roles (`UI-01..05`, `UI-07`, `UI-08`, `NFR-01`, and browser-only flows) remain pending an authenticated browser session inside the built-in browser pane.
+  - `0014_qa_missing_features.sql` has not yet been applied to `firstgear`.
+  - Earlier Dispatch Desk UI/UX edits + Phase 2/3 frontend wiring files + `PROJECT_CONTEXT.md`/`TASK_LOG.md` remain uncommitted locally (`FirstGear_figma/` untracked).
+  - `zod <4.6.6` (`GHSA-mrhx-c7xc-m3w5`) still requires a breaking major upgrade to Zod v4.
+- **Next recommended task:** Sign in across all 5 roles to execute the remaining 26 `NOT RUN` browser tests, resolve owner decisions (`OD-01`–`OD-15`), apply migration `0014` to `firstgear`, and decide on committing/pushing pending UI/UX edits and commits to GitHub.

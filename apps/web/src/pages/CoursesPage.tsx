@@ -7,6 +7,8 @@ import {
 import { AlertCircle, Plus } from 'lucide-react';
 import { ApiClientError, apiRequest, formatInrPaise } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { PageHeader } from '../components/Brand';
+import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
 import { ForbiddenPage } from './StatusPages';
 
@@ -89,27 +91,26 @@ export function CoursesPage() {
 
   return (
     <div>
-      <div className="fg-page-header">
-        <div>
-          <h1 className="fg-h1">Courses</h1>
-          <p className="fg-muted" style={{ margin: '4px 0 0' }}>
-            Configurable packages. Enrolments snapshot price and entitlements at purchase time.
-          </p>
-        </div>
-        {canManage && (
-          <button
-            type="button"
-            className="fg-btn fg-btn-primary"
-            onClick={() => {
-              setFormError(null);
-              setShowCreate(true);
-            }}
-          >
-            <Plus size={16} aria-hidden="true" />
-            <span>Add course</span>
-          </button>
-        )}
-      </div>
+      <PageHeader
+        kicker="Training"
+        title="Courses"
+        subtitle="Configurable packages. Enrolments snapshot price and entitlements at purchase time."
+        actions={
+          canManage ? (
+            <button
+              type="button"
+              className="fg-btn fg-btn-primary"
+              onClick={() => {
+                setFormError(null);
+                setShowCreate(true);
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />
+              <span>Add course</span>
+            </button>
+          ) : undefined
+        }
+      />
 
       {feedback && (
         <div className="fg-alert fg-alert-success" role="status">
@@ -174,11 +175,11 @@ export function CoursesPage() {
       )}
 
       {showCreate && (
-        <div className="fg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="create-course-title">
-          <div className="fg-card fg-modal">
-            <h2 id="create-course-title" className="fg-h2" style={{ marginBottom: 16 }}>
-              Add course
-            </h2>
+        <Modal
+          title="Add course"
+          onClose={() => setShowCreate(false)}
+          ariaLabelledBy="create-course-title"
+        >
             {formError && (
               <div className="fg-alert fg-alert-error" role="alert">
                 <AlertCircle size={18} aria-hidden="true" />
@@ -290,8 +291,7 @@ export function CoursesPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

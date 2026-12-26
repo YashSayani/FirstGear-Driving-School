@@ -14,14 +14,16 @@ import {
   type VehicleDTO,
 } from '@firstgear/shared';
 import { AlertCircle, Calendar, FileBadge, Plus } from 'lucide-react';
-import { ApiClientError, apiRequest } from '../api/client';
+import { ApiClientError, apiRequest, todayIstIso } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { PageHeader } from '../components/Brand';
 import { StatusBadge } from '../components/StatusBadge';
+import { useToast } from '../components/Toast';
 import { ForbiddenPage } from './StatusPages';
 
 export function RtoPage() {
   const { hasPermission } = useAuth();
+  const { pushToast } = useToast();
   const canRead = hasPermission(PERMISSIONS.LEARNER_READ);
   const canManage = hasPermission(PERMISSIONS.ADMISSION_MANAGE);
 
@@ -111,6 +113,7 @@ export function RtoPage() {
       });
       setShowCaseModal(false);
       setFeedback('RTO case saved.');
+      pushToast('success', 'RTO case saved.');
       await loadData();
     } catch (err) {
       setFormError(err instanceof ApiClientError ? err.message : 'Unable to save RTO case.');
@@ -212,7 +215,11 @@ export function RtoPage() {
       )}
 
       {loading ? (
-        <div className="fg-card">Loading RTO cases…</div>
+        <div className="fg-card" role="status" aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="fg-skeleton" style={{ width: '40%' }} />
+          <div className="fg-skeleton" />
+          <div className="fg-skeleton" />
+        </div>
       ) : cases.length === 0 ? (
         <div className="fg-card" style={{ textAlign: 'center', padding: '40px 24px' }}>
           <FileBadge size={28} className="fg-muted" aria-hidden="true" />
@@ -257,7 +264,7 @@ export function RtoPage() {
                       onClick={() => {
                         setFormError(null);
                         setApptTarget(c);
-                        setApptDate(c.earliestTestEligibleDate ?? new Date().toISOString().slice(0, 10));
+                        setApptDate(c.earliestTestEligibleDate ?? todayIstIso());
                         setApptTime('10:00');
                         setApptVehicleId('');
                         setApptNotes('');
@@ -349,7 +356,7 @@ export function RtoPage() {
                   ))}
                 </select>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div className="fg-form-grid-2">
                 <div className="fg-field">
                   <label className="fg-label" htmlFor="rto-status">Licence status</label>
                   <select id="rto-status" className="fg-select" value={licenceStatus} onChange={(e) => setLicenceStatus(e.target.value as LicenceStatus)}>

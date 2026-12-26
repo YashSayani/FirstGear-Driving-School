@@ -8,20 +8,24 @@ import {
   type InstructorDTO,
 } from '@firstgear/shared';
 import { AlertCircle, Banknote, Plus } from 'lucide-react';
-import { ApiClientError, apiRequest, formatInrPaise } from '../api/client';
+import { ApiClientError, apiRequest, formatInrPaise, todayIstIso } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { PageHeader } from '../components/Brand';
+import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
+import { useToast } from '../components/Toast';
 import { ForbiddenPage } from './StatusPages';
 
 export function CompensationPage() {
   const { hasPermission } = useAuth();
+  const { pushToast } = useToast();
   const canRead = hasPermission(PERMISSIONS.COMPENSATION_READ);
   const canManage = hasPermission(PERMISSIONS.COMPENSATION_MANAGE);
 
   const [rules, setRules] = useState<InstructorCompRuleDTO[]>([]);
   const [records, setRecords] = useState<InstructorCompRecordDTO[]>([]);
   const [instructors, setInstructors] = useState<InstructorDTO[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -32,12 +36,13 @@ export function CompensationPage() {
   const [ruleNotes, setRuleNotes] = useState('');
 
   const [showPeriodModal, setShowPeriodModal] = useState(false);
-  const [periodStart, setPeriodStart] = useState(() => new Date().toISOString().slice(0, 8) + '01');
-  const [periodEnd, setPeriodEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [periodStart, setPeriodStart] = useState(() => `${todayIstIso().slice(0, 8)}01`);
+  const [periodEnd, setPeriodEnd] = useState(() => todayIstIso());
   const [submitting, setSubmitting] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!canRead) return;
+    setLoading(true);
     setError(null);
     try {
       const res = await apiRequest<{
@@ -51,6 +56,8 @@ export function CompensationPage() {
       }
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to load compensation.');
+    } finally {
+      setLoading(false);
     }
   }, [canRead, canManage]);
 
@@ -114,6 +121,7 @@ export function CompensationPage() {
         body: { status: 'APPROVED' },
       });
       setFeedback('Compensation statement approved.');
+      pushToast('success', 'Compensation statement approved.');
       await loadData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to approve statement.');
@@ -186,7 +194,12 @@ export function CompensationPage() {
 
       <div className="fg-card">
         <h2 className="fg-h3" style={{ marginBottom: 12 }}>Compensation Statements</h2>
-        {records.length === 0 ? (
+        {loading ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} role="status" aria-live="polite">
+            <div className="fg-skeleton" style={{ width: '40%' }} />
+            <div className="fg-skeleton" />
+          </div>
+        ) : records.length === 0 ? (
           <div style={{ textAlign: 'center', padding: 28 }}>
             <Banknote size={24} className="fg-muted" aria-hidden="true" />
             <p className="fg-muted" style={{ marginTop: 8 }}>No compensation periods generated yet.</p>
@@ -235,46 +248,48 @@ export function CompensationPage() {
       </div>
 
       {showRuleModal && (
-        <div className="fg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rule-modal-title">
-          <div className="fg-card fg-modal">
-            <h2 id="rule-modal-title" className="fg-h2" style={{ marginBottom: 12 }}>Configure Compensation Rule</h2>
+        <Modal
+          title="Configure Compensation Rule"
+          onClose={() => setShowRuleModal(false)}
+          ariaLabelledBy="rule-modal-title"
+        >
             <form onSubmit={(e) => void handleSaveRule(e)} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <select className="fg-select" value={instId} onChange={(e) => setInstId(e.target.value)} required>
+              <select className="fg-select" aria-label="Instructor" value={instId} onChange={(e) => setInstId(e.target.value)} required>
                 <option value="">Select instructor…</option>
                 {instructors.map((i) => <option key={i.id} value={i.id}>{i.fullName}</option>)}
               </select>
-              <select className="fg-select" value={model} onChange={(e) => setModel(e.target.value as CompensationModel)}>
+              <select className="fg-select" aria-label="Compensation model" value={model} onChange={(e) => setModel(e.target.value as CompensationModel)}>
                 {COMPENSATION_MODELS.map((m) => <option key={m} value={m}>{m.replace(/_/g, ' ')}</option>)}
               </select>
-              <input className="fg-input" type="number" step="0.01" min="0" placeholder="Rate in ₹" value={rateRupees} onChange={(e) => setRateRupees(e.target.value)} required />
-              <input className="fg-input" placeholder="Notes (optional)" value={ruleNotes} onChange={(e) => setRuleNotes(e.target.value)} />
+              <input className="fg-input" aria-label="Rate in rupees" type="number" step="0.01" min="0" placeholder="Rate in ₹" value={rateRupees} onChange={(e) => setRateRupees(e.target.value)} required />
+              <input className="fg-input" aria-label="Notes" placeholder="Notes (optional)" value={ruleNotes} onChange={(e) => setRuleNotes(e.target.value)} />
               <div className="fg-row-actions" style={{ justifyContent: 'flex-end' }}>
                 <button type="button" className="fg-btn" onClick={() => setShowRuleModal(false)}>Cancel</button>
                 <button type="submit" className="fg-btn fg-btn-primary" disabled={submitting}>Save rule</button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {showPeriodModal && (
-        <div className="fg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="per-modal-title">
-          <div className="fg-card fg-modal">
-            <h2 id="per-modal-title" className="fg-h2" style={{ marginBottom: 12 }}>Generate Compensation Period</h2>
+        <Modal
+          title="Generate Compensation Period"
+          onClose={() => setShowPeriodModal(false)}
+          ariaLabelledBy="per-modal-title"
+        >
             <form onSubmit={(e) => void handleGeneratePeriod(e)} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <select className="fg-select" value={instId} onChange={(e) => setInstId(e.target.value)} required>
+              <select className="fg-select" aria-label="Instructor" value={instId} onChange={(e) => setInstId(e.target.value)} required>
                 <option value="">Select instructor…</option>
                 {instructors.map((i) => <option key={i.id} value={i.id}>{i.fullName}</option>)}
               </select>
-              <input type="date" className="fg-input" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)} required />
-              <input type="date" className="fg-input" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} required />
+              <input type="date" aria-label="Period start date" className="fg-input" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)} required />
+              <input type="date" aria-label="Period end date" className="fg-input" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} required />
               <div className="fg-row-actions" style={{ justifyContent: 'flex-end' }}>
                 <button type="button" className="fg-btn" onClick={() => setShowPeriodModal(false)}>Cancel</button>
                 <button type="submit" className="fg-btn fg-btn-primary" disabled={submitting}>Generate draft</button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

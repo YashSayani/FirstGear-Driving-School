@@ -10,7 +10,11 @@ import {
 import { AlertCircle, AlertTriangle, Plus } from 'lucide-react';
 import { ApiClientError, apiRequest, formatIstDateTime } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { PageHeader } from '../components/Brand';
+import { Modal } from '../components/Modal';
+import { SideDrawer } from '../components/SideDrawer';
 import { StatusBadge } from '../components/StatusBadge';
+import { useToast } from '../components/Toast';
 import { ForbiddenPage } from './StatusPages';
 
 interface AffectedBooking {
@@ -22,14 +26,21 @@ interface AffectedBooking {
 
 export function VehiclesPage() {
   const { hasPermission } = useAuth();
+  const { pushToast } = useToast();
   const canRead = hasPermission(PERMISSIONS.VEHICLE_READ);
   const canManage = hasPermission(PERMISSIONS.VEHICLE_MANAGE);
+  const canReschedule = hasPermission(PERMISSIONS.LESSON_RESCHEDULE);
 
   const [vehicles, setVehicles] = useState<VehicleDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [affected, setAffected] = useState<AffectedBooking[]>([]);
+  const [affectedVehicle, setAffectedVehicle] = useState<VehicleDTO | null>(null);
+  const [reassignChoice, setReassignChoice] = useState<Record<string, string>>({});
+  const [reassignReason, setReassignReason] = useState<Record<string, string>>({});
+  const [reassignBusyId, setReassignBusyId] = useState<string | null>(null);
+  const [reassignError, setReassignError] = useState<string | null>(null);
   const [alerts, setAlerts] = useState<{
     expiredDocs: Array<{ id: string; registrationNumber: string; documentType: string }>;
     expiringDocs: Array<{ id: string; registrationNumber: string; documentType: string; daysUntilExpiry: number }>;
@@ -113,12 +124,55 @@ export function VehiclesPage() {
       setStatusTarget(null);
       setStatusReason('');
       setAffected(res.data.affectedBookings);
+      setAffectedVehicle(res.data.affectedBookings.length > 0 ? res.data.vehicle : null);
+      setReassignError(null);
       setFeedback(
         `Vehicle ${res.data.vehicle.registrationNumber} marked ${res.data.vehicle.status}.`,
+      );
+      pushToast(
+        res.data.affectedBookings.length > 0 ? 'info' : 'success',
+        res.data.affectedBookings.length > 0
+          ? `${res.data.affectedBookings.length} booking(s) need reassignment.`
+          : `${res.data.vehicle.registrationNumber} marked ${res.data.vehicle.status}.`,
       );
       await loadVehicles();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to update vehicle status.');
+    }
+  };
+
+  const handleReassignBooking = async (booking: AffectedBooking) => {
+    const nextVehicleId = reassignChoice[booking.id];
+    const reason = (reassignReason[booking.id] ?? '').trim();
+    if (!nextVehicleId) {
+      setReassignError('Select an available replacement vehicle first.');
+      return;
+    }
+    if (reason.length < 3) {
+      setReassignError('Provide a short reason (at least 3 characters) for reassignment.');
+      return;
+    }
+    setReassignBusyId(booking.id);
+    setReassignError(null);
+    try {
+      await apiRequest(`/lessons/${booking.id}/reschedule`, {
+        method: 'POST',
+        body: {
+          startsAt: booking.startsAt,
+          vehicleId: nextVehicleId,
+          reason,
+        },
+      });
+      setAffected((prev) => prev.filter((b) => b.id !== booking.id));
+      pushToast('success', `Reassigned ${booking.learnerName}'s lesson to replacement vehicle.`);
+    } catch (err) {
+      setReassignError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Could not reassign vehicle. Check for slot conflicts.',
+      );
+    } finally {
+      setReassignBusyId(null);
     }
   };
 
@@ -131,28 +185,26 @@ export function VehiclesPage() {
 
   return (
     <div>
-      <div className="fg-page-header">
-        <div>
-          <h1 className="fg-h1">Vehicles</h1>
-          <p className="fg-muted" style={{ margin: '4px 0 0' }}>
-            Vehicles marked Breakdown, Maintenance, or Inactive are automatically blocked from new
-            bookings.
-          </p>
-        </div>
-        {canManage && (
-          <button
-            type="button"
-            className="fg-btn fg-btn-primary"
-            onClick={() => {
-              setFormError(null);
-              setShowCreate(true);
-            }}
-          >
-            <Plus size={16} aria-hidden="true" />
-            <span>Add vehicle</span>
-          </button>
-        )}
-      </div>
+      <PageHeader
+        kicker="Fleet"
+        title="Vehicles"
+        subtitle="Vehicles marked Breakdown, Maintenance, or Inactive are automatically blocked from new bookings."
+        actions={
+          canManage ? (
+            <button
+              type="button"
+              className="fg-btn fg-btn-primary"
+              onClick={() => {
+                setFormError(null);
+                setShowCreate(true);
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />
+              <span>Add vehicle</span>
+            </button>
+          ) : undefined
+        }
+      />
 
       {feedback && (
         <div className="fg-alert fg-alert-success" role="status">
@@ -176,15 +228,13 @@ export function VehiclesPage() {
             </div>
           </div>
         )}
-      {affected.length > 0 && (
-        <div className="fg-alert" style={{ background: 'var(--fg-warning-soft)', color: 'var(--fg-warning)' }} role="alert">
-          <AlertTriangle size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
-          <div>
-            <strong>{affected.length} future booking(s) affected!</strong>
-            <div className="fg-small">
-              Reassign or reschedule: {affected.map((b) => `${b.learnerName} (${formatIstDateTime(b.startsAt)})`).join(', ')}
-            </div>
+      {affected.length > 0 && affectedVehicle && (
+        <div className="fg-alert fg-alert-warning" role="alert" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            <AlertTriangle size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
+            <strong>{affected.length} future booking(s) affected on {affectedVehicle.registrationNumber}.</strong>
           </div>
+          <Link to="/schedule" className="fg-btn">Open schedule</Link>
         </div>
       )}
       {error && (
@@ -254,11 +304,7 @@ export function VehiclesPage() {
       )}
 
       {showCreate && (
-        <div className="fg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="add-veh-title">
-          <div className="fg-card fg-modal">
-            <h2 id="add-veh-title" className="fg-h2" style={{ marginBottom: 16 }}>
-              Add vehicle
-            </h2>
+        <Modal title="Add vehicle" onClose={() => setShowCreate(false)} ariaLabelledBy="add-veh-title">
             {formError && (
               <div className="fg-alert fg-alert-error" role="alert">
                 <AlertCircle size={18} aria-hidden="true" />
@@ -315,17 +361,16 @@ export function VehiclesPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {statusTarget && (
-        <div className="fg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="veh-status-title">
-          <div className="fg-card fg-modal">
-            <h2 id="veh-status-title" className="fg-h2">
-              Update status — {statusTarget.registrationNumber}
-            </h2>
-            <form onSubmit={(e) => void handleStatusSave(e)} style={{ marginTop: 12 }}>
+        <Modal
+          title={`Update status — ${statusTarget.registrationNumber}`}
+          onClose={() => setStatusTarget(null)}
+          ariaLabelledBy="veh-status-title"
+        >
+            <form onSubmit={(e) => void handleStatusSave(e)}>
               <div className="fg-field">
                 <label className="fg-label" htmlFor="veh-next-status">
                   New status
@@ -363,8 +408,91 @@ export function VehiclesPage() {
                 </button>
               </div>
             </form>
+        </Modal>
+      )}
+
+      {affected.length > 0 && affectedVehicle && (
+        <SideDrawer
+          title="Reassign affected lessons"
+          subtitle={`${affectedVehicle.registrationNumber} is unavailable. Assign a matching AVAILABLE vehicle or open Schedule.`}
+          onClose={() => setAffected([])}
+        >
+          {reassignError && (
+            <div className="fg-alert fg-alert-error" role="alert">
+              <AlertCircle size={18} aria-hidden="true" />
+              <span>{reassignError}</span>
+            </div>
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {affected.map((b) => {
+              const replacements = vehicles.filter(
+                (v) =>
+                  v.id !== affectedVehicle.id &&
+                  v.status === 'AVAILABLE' &&
+                  v.vehicleCategory === affectedVehicle.vehicleCategory,
+              );
+              return (
+                <div
+                  key={b.id}
+                  style={{
+                    paddingBottom: 14,
+                    borderBottom: '1px solid var(--fg-border)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div>
+                    <strong>{b.learnerName}</strong>
+                    <div className="fg-small fg-muted fg-tnum">{formatIstDateTime(b.startsAt)}</div>
+                  </div>
+                  {canReschedule ? (
+                    <>
+                      <select
+                        className="fg-select"
+                        aria-label={`Replacement vehicle for ${b.learnerName}`}
+                        value={reassignChoice[b.id] ?? ''}
+                        onChange={(e) =>
+                          setReassignChoice((prev) => ({ ...prev, [b.id]: e.target.value }))
+                        }
+                      >
+                        <option value="">
+                          {replacements.length > 0
+                            ? 'Select replacement vehicle…'
+                            : 'No matching AVAILABLE vehicles'}
+                        </option>
+                        {replacements.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.registrationNumber} — {r.makeModel}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        className="fg-input"
+                        aria-label={`Reassignment reason for ${b.learnerName}`}
+                        placeholder="Reason (e.g., Breakdown replacement)"
+                        value={reassignReason[b.id] ?? ''}
+                        onChange={(e) =>
+                          setReassignReason((prev) => ({ ...prev, [b.id]: e.target.value }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="fg-btn fg-btn-primary"
+                        disabled={reassignBusyId === b.id || replacements.length === 0}
+                        onClick={() => void handleReassignBooking(b)}
+                      >
+                        {reassignBusyId === b.id ? 'Reassigning…' : 'Reassign vehicle'}
+                      </button>
+                    </>
+                  ) : (
+                    <Link to="/schedule" className="fg-btn">Open in Schedule</Link>
+                  )}
+                </div>
+              );
+            })}
           </div>
-        </div>
+        </SideDrawer>
       )}
     </div>
   );

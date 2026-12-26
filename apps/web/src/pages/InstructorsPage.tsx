@@ -3,6 +3,7 @@ import {
   EMPLOYMENT_STATUSES,
   PERMISSIONS,
   ROLES,
+  type AvailabilityRuleDTO,
   type EmploymentStatus,
   type InstructorDTO,
   type InstructorShift,
@@ -10,11 +11,15 @@ import {
   type UserDTO,
   type VehicleCategory,
 } from '@firstgear/shared';
-import { AlertCircle, Plus } from 'lucide-react';
-import { ApiClientError, apiRequest } from '../api/client';
+import { AlertCircle, CalendarClock, Plus } from 'lucide-react';
+import { ApiClientError, apiRequest, formatIstDateTime } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { PageHeader } from '../components/Brand';
+import { SideDrawer } from '../components/SideDrawer';
 import { StatusBadge } from '../components/StatusBadge';
 import { ForbiddenPage } from './StatusPages';
+
+const DAY_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 export function InstructorsPage() {
   const { hasPermission } = useAuth();
@@ -46,6 +51,17 @@ export function InstructorsPage() {
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
+  // INS-01 & INS-02: Availability & Emergency Leave SideDrawer
+  const [availTarget, setAvailTarget] = useState<InstructorDTO | null>(null);
+  const [availRules, setAvailRules] = useState<Array<{ dayOfWeek: number; startTime: string; endTime: string }>>([]);
+  const [availBusy, setAvailBusy] = useState(false);
+  const [availError, setAvailError] = useState<string | null>(null);
+  const [availNotice, setAvailNotice] = useState<string | null>(null);
+  const [leaveStart, setLeaveStart] = useState('');
+  const [leaveEnd, setLeaveEnd] = useState('');
+  const [leaveReason, setLeaveReason] = useState('');
+  const [affectedBookings, setAffectedBookings] = useState<Array<{ id: string; startsAt: string; learnerName: string; status: string }>>([]);
+
   const loadData = useCallback(async () => {
     if (!canRead) return;
     setLoading(true);
@@ -74,6 +90,80 @@ export function InstructorsPage() {
   }, [loadData]);
 
   if (!canRead) return <ForbiddenPage />;
+
+  const openAvailDrawer = async (inst: InstructorDTO) => {
+    setAvailTarget(inst);
+    setAvailError(null);
+    setAvailNotice(null);
+    setAffectedBookings([]);
+    setLeaveStart('');
+    setLeaveEnd('');
+    setLeaveReason('');
+    try {
+      const res = await apiRequest<{ data: AvailabilityRuleDTO[] }>(`/instructors/${inst.id}/availability`);
+      setAvailRules(
+        res.data.length > 0
+          ? res.data.map((r) => ({ dayOfWeek: r.dayOfWeek, startTime: r.startTime, endTime: r.endTime }))
+          : [{ dayOfWeek: 1, startTime: '06:00', endTime: '12:00' }],
+      );
+    } catch {
+      setAvailRules([{ dayOfWeek: 1, startTime: '06:00', endTime: '12:00' }]);
+    }
+  };
+
+  const handleSaveAvailability = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!availTarget) return;
+    setAvailBusy(true);
+    setAvailError(null);
+    setAvailNotice(null);
+    try {
+      await apiRequest(`/instructors/${availTarget.id}/availability`, {
+        method: 'PUT',
+        body: { rules: availRules },
+      });
+      setAvailNotice('Weekly availability saved.');
+    } catch (err) {
+      setAvailError(err instanceof ApiClientError ? err.message : 'Unable to save availability.');
+    } finally {
+      setAvailBusy(false);
+    }
+  };
+
+  const handleRecordLeave = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!availTarget || !leaveStart || !leaveEnd) {
+      setAvailError('Enter both leave start and end times.');
+      return;
+    }
+    setAvailBusy(true);
+    setAvailError(null);
+    setAvailNotice(null);
+    try {
+      const res = await apiRequest<{
+        data: {
+          affectedBookings: Array<{ id: string; startsAt: string; learnerName: string; status: string }>;
+        };
+      }>(`/instructors/${availTarget.id}/leaves`, {
+        method: 'POST',
+        body: {
+          startsAt: new Date(leaveStart).toISOString(),
+          endsAt: new Date(leaveEnd).toISOString(),
+          ...(leaveReason.trim() ? { reason: leaveReason.trim() } : {}),
+        },
+      });
+      setAffectedBookings(res.data.affectedBookings);
+      setAvailNotice(
+        res.data.affectedBookings.length > 0
+          ? `Leave recorded. ${res.data.affectedBookings.length} booking(s) flagged for reassignment.`
+          : 'Leave recorded. No overlapping bookings affected.',
+      );
+    } catch (err) {
+      setAvailError(err instanceof ApiClientError ? err.message : 'Unable to record leave.');
+    } finally {
+      setAvailBusy(false);
+    }
+  };
 
   const openEditModal = (inst: InstructorDTO) => {
     setEditTarget(inst);
@@ -157,28 +247,27 @@ export function InstructorsPage() {
 
   return (
     <div>
-      <div className="fg-page-header">
-        <div>
-          <h1 className="fg-h1">Instructors</h1>
-          <p className="fg-muted" style={{ margin: '4px 0 0' }}>
-            Teaching qualifications, shifts, and vehicle category authorizations.
-          </p>
-        </div>
-        {canManage && (
-          <button
-            type="button"
-            className="fg-btn fg-btn-primary"
-            onClick={() => {
-              setFormError(null);
-              setUserId(staffCandidates[0]?.id ?? '');
-              setShowCreate(true);
-            }}
-          >
-            <Plus size={16} aria-hidden="true" />
-            <span>Add instructor profile</span>
-          </button>
-        )}
-      </div>
+      <PageHeader
+        kicker="Training"
+        title="Instructors"
+        subtitle="Teaching qualifications, shifts, and vehicle category authorizations."
+        actions={
+          canManage ? (
+            <button
+              type="button"
+              className="fg-btn fg-btn-primary"
+              onClick={() => {
+                setFormError(null);
+                setUserId(staffCandidates[0]?.id ?? '');
+                setShowCreate(true);
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />
+              <span>Add instructor profile</span>
+            </button>
+          ) : undefined
+        }
+      />
 
       {feedback && (
         <div className="fg-alert fg-alert-success" role="status">
@@ -243,13 +332,23 @@ export function InstructorsPage() {
                   </td>
                   {canManage && (
                     <td>
-                      <button
-                        type="button"
-                        className="fg-btn"
-                        onClick={() => openEditModal(inst)}
-                      >
-                        Edit
-                      </button>
+                      <div className="fg-row-actions">
+                        <button
+                          type="button"
+                          className="fg-btn"
+                          onClick={() => openEditModal(inst)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="fg-btn"
+                          onClick={() => void openAvailDrawer(inst)}
+                        >
+                          <CalendarClock size={14} aria-hidden="true" />
+                          <span>Shifts &amp; leave</span>
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>
@@ -257,6 +356,119 @@ export function InstructorsPage() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {availTarget && (
+        <SideDrawer
+          title={`Shifts & Leave — ${availTarget.fullName}`}
+          subtitle="Configure weekly availability rules or log emergency leave to flag affected bookings."
+          onClose={() => setAvailTarget(null)}
+          modal
+        >
+          {availNotice && <div className="fg-alert fg-alert-success" role="status">{availNotice}</div>}
+          {availError && (
+            <div className="fg-alert fg-alert-error" role="alert">
+              <AlertCircle size={18} aria-hidden="true" />
+              <span>{availError}</span>
+            </div>
+          )}
+
+          <form onSubmit={(e) => void handleSaveAvailability(e)} style={{ marginBottom: 20 }}>
+            <h3 className="fg-h3" style={{ marginBottom: 10 }}>Weekly Availability (IST)</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {availRules.map((rule, idx) => (
+                <div key={idx} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <select
+                    className="fg-select"
+                    value={rule.dayOfWeek}
+                    onChange={(e) =>
+                      setAvailRules((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, dayOfWeek: Number(e.target.value) } : r)),
+                      )
+                    }
+                    style={{ width: 130 }}
+                  >
+                    {DAY_LABELS.map((d, di) => (
+                      <option key={d} value={di}>{d}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="time"
+                    className="fg-input"
+                    value={rule.startTime}
+                    onChange={(e) =>
+                      setAvailRules((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, startTime: e.target.value } : r)),
+                      )
+                    }
+                    style={{ width: 115 }}
+                  />
+                  <input
+                    type="time"
+                    className="fg-input"
+                    value={rule.endTime}
+                    onChange={(e) =>
+                      setAvailRules((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, endTime: e.target.value } : r)),
+                      )
+                    }
+                    style={{ width: 115 }}
+                  />
+                  <button
+                    type="button"
+                    className="fg-btn"
+                    onClick={() => setAvailRules((prev) => prev.filter((_, i) => i !== idx))}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="fg-row-actions" style={{ marginTop: 10 }}>
+              <button
+                type="button"
+                className="fg-btn"
+                onClick={() => setAvailRules((prev) => [...prev, { dayOfWeek: 1, startTime: '06:00', endTime: '12:00' }])}
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>Add day rule</span>
+              </button>
+              <button type="submit" className="fg-btn fg-btn-primary" disabled={availBusy}>
+                {availBusy ? 'Saving…' : 'Save availability'}
+              </button>
+            </div>
+          </form>
+
+          <form onSubmit={(e) => void handleRecordLeave(e)} style={{ borderTop: '1px solid var(--fg-border)', paddingTop: 16 }}>
+            <h3 className="fg-h3" style={{ marginBottom: 10 }}>Record Leave / Absence</h3>
+            <div className="fg-field">
+              <label className="fg-label" htmlFor="lv-start">Leave starts</label>
+              <input id="lv-start" type="datetime-local" className="fg-input" value={leaveStart} onChange={(e) => setLeaveStart(e.target.value)} required />
+            </div>
+            <div className="fg-field">
+              <label className="fg-label" htmlFor="lv-end">Leave ends</label>
+              <input id="lv-end" type="datetime-local" className="fg-input" value={leaveEnd} onChange={(e) => setLeaveEnd(e.target.value)} required />
+            </div>
+            <div className="fg-field">
+              <label className="fg-label" htmlFor="lv-reason">Reason (optional)</label>
+              <input id="lv-reason" className="fg-input" value={leaveReason} onChange={(e) => setLeaveReason(e.target.value)} />
+            </div>
+            <button type="submit" className="fg-btn fg-btn-danger" disabled={availBusy}>
+              {availBusy ? 'Recording…' : 'Log leave & check affected lessons'}
+            </button>
+          </form>
+
+          {affectedBookings.length > 0 && (
+            <div style={{ marginTop: 16 }}>
+              <h4 className="fg-h3" style={{ marginBottom: 8 }}>Affected Bookings ({affectedBookings.length})</h4>
+              {affectedBookings.map((b) => (
+                <div key={b.id} className="fg-small" style={{ padding: '6px 0', borderBottom: '1px solid var(--fg-border)' }}>
+                  <strong>{b.learnerName}</strong> · {formatIstDateTime(b.startsAt)} ({b.status})
+                </div>
+              ))}
+            </div>
+          )}
+        </SideDrawer>
       )}
 
       {editTarget && (

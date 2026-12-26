@@ -145,6 +145,15 @@ export function formatInrPaise(paise: number): string {
   }).format(rupees);
 }
 
+export function todayIstIso(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
 export function formatIstDateTime(iso: string): string {
   try {
     const date = new Date(iso);

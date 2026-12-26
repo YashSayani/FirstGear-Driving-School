@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   PAYMENT_METHODS,
   PERMISSIONS,
@@ -23,10 +23,11 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react';
-import { ApiClientError, apiRequest, formatInrPaise, formatIstDateTime } from '../api/client';
+import { ApiClientError, apiRequest, formatInrPaise, formatIstDateTime, todayIstIso } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { PageHeader } from '../components/Brand';
 import { StatusBadge } from '../components/StatusBadge';
+import { useToast } from '../components/Toast';
 import { ForbiddenPage } from './StatusPages';
 
 interface DraftLine {
@@ -85,7 +86,9 @@ function paymentTone(status: PaymentDTO['computedStatus']) {
 }
 
 export function PaymentsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { hasPermission } = useAuth();
+  const { pushToast } = useToast();
   const canRead = hasPermission(PERMISSIONS.PAYMENT_READ);
   const canRecordOffline = hasPermission(PERMISSIONS.PAYMENT_RECORD_OFFLINE);
   const canManageInstallments = hasPermission(PERMISSIONS.INSTALLMENT_EXTEND_DUE_DATE);
@@ -95,6 +98,8 @@ export function PaymentsPage() {
   const [invoices, setInvoices] = useState<InvoiceSummaryDTO[]>([]);
   const [learners, setLearners] = useState<LearnerDTO[]>([]);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'UNPAID' | 'OVERDUE' | 'SETTLED'>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -174,6 +179,18 @@ export function PaymentsPage() {
     void loadFinance();
   }, [loadFinance]);
 
+  // Pre-fill Create Invoice when linked directly from LearnerDetailPage
+  useEffect(() => {
+    const qLearnerId = searchParams.get('learnerId');
+    const qEnrolmentId = searchParams.get('enrolmentId');
+    if (!canRecordOffline || !qLearnerId) return;
+    setFormError(null);
+    setInvLearnerId(qLearnerId);
+    if (qEnrolmentId) setInvEnrolmentId(qEnrolmentId);
+    setShowCreateInvoice(true);
+    setSearchParams({}, { replace: true });
+  }, [canRecordOffline, searchParams, setSearchParams]);
+
   useEffect(() => {
     if (!canRecordOffline || !showCreateInvoice) return;
     let active = true;
@@ -205,7 +222,9 @@ export function PaymentsPage() {
               label: `${enr.courseNameSnapshot} (${enr.status})`,
             })),
           );
-          setInvEnrolmentId('');
+          setInvEnrolmentId((prev) =>
+            prev && (res.data.enrolments ?? []).some((e) => e.id === prev) ? prev : '',
+          );
         }
       })
       .catch(() => {
@@ -288,6 +307,7 @@ export function PaymentsPage() {
       setShowCreateInvoice(false);
       setExpandedIds((prev) => ({ ...prev, [res.data.id]: true }));
       setFeedback(`Invoice ${res.data.invoiceNumber} created for ${res.data.learnerName}.`);
+      pushToast('success', `Invoice ${res.data.invoiceNumber} created.`);
       await loadFinance();
     } catch (err) {
       setFormError(err instanceof ApiClientError ? err.message : 'Unable to create invoice.');
@@ -333,11 +353,11 @@ export function PaymentsPage() {
         },
       );
       setPayTarget(null);
-      setFeedback(
-        res.deduplicated
-          ? `Duplicate submission ignored — existing receipt ${res.data.receiptNumber} returned.`
-          : `Payment recorded. Receipt ${res.data.receiptNumber} issued.`,
-      );
+      const msg = res.deduplicated
+        ? `Duplicate submission ignored — existing receipt ${res.data.receiptNumber} returned.`
+        : `Payment recorded. Receipt ${res.data.receiptNumber} issued.`;
+      setFeedback(msg);
+      pushToast(res.deduplicated ? 'info' : 'success', msg);
       await loadFinance();
     } catch (err) {
       setFormError(err instanceof ApiClientError ? err.message : 'Unable to record payment.');
@@ -349,7 +369,7 @@ export function PaymentsPage() {
   const openInstallmentPlan = (inv: InvoiceSummaryDTO) => {
     setFormError(null);
     setPlanTarget(inv);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayIstIso();
     setDraftInstallments([
       { amountRupees: paiseToRupeesInput(inv.totalPaise), dueDate: today },
     ]);
@@ -517,11 +537,11 @@ export function PaymentsPage() {
         },
       );
       setRefundTarget(null);
-      setFeedback(
-        res.deduplicated
-          ? 'Duplicate refund submission ignored — existing refund record returned.'
-          : `Refund of ${formatInrPaise(amountPaise)} issued against receipt ${refundTarget.payment.receiptNumber}.`,
-      );
+      const msg = res.deduplicated
+        ? 'Duplicate refund submission ignored — existing refund record returned.'
+        : `Refund of ${formatInrPaise(amountPaise)} issued against receipt ${refundTarget.payment.receiptNumber}.`;
+      setFeedback(msg);
+      pushToast(res.deduplicated ? 'info' : 'success', msg);
       await loadFinance();
     } catch (err) {
       setFormError(err instanceof ApiClientError ? err.message : 'Unable to issue refund.');
@@ -542,6 +562,21 @@ export function PaymentsPage() {
     }
     return { subtotalPaise, taxPaise, totalPaise: subtotalPaise + taxPaise };
   })();
+
+  const filteredInvoices = invoices.filter((inv) => {
+    if (statusFilter === 'UNPAID' && inv.outstandingPaise <= 0) return false;
+    if (statusFilter === 'OVERDUE' && inv.overdueInstallmentsCount <= 0) return false;
+    if (statusFilter === 'SETTLED' && !(inv.outstandingPaise === 0 && inv.totalPaise > 0)) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      return (
+        inv.invoiceNumber.toLowerCase().includes(q) ||
+        inv.learnerName.toLowerCase().includes(q) ||
+        inv.learnerCode.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
 
   const planDraftSumPaise = draftInstallments.reduce(
     (sum, row) => sum + (toPaise(row.amountRupees) ?? 0),
@@ -576,65 +611,56 @@ export function PaymentsPage() {
         </div>
       )}
 
-      <div
-        className="fg-grid-cards"
-        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', marginBottom: 24 }}
-      >
-        <div className="fg-card">
-          <div className="fg-small fg-muted">Billed</div>
-          <div style={{ fontSize: 24, fontWeight: 700, marginTop: 6 }}>
+      <section className="fg-summary-strip" aria-label="Billing summary">
+        <div className="fg-summary-cell">
+          <div className="fg-summary-label">Billed</div>
+          <div className="fg-summary-value">
             {summary ? formatInrPaise(summary.billedPaise) : '—'}
           </div>
-          <div className="fg-small fg-muted" style={{ marginTop: 4 }}>
+          <div className="fg-summary-meta">
             {summary ? `${summary.invoiceCount} invoice(s)` : 'Loading…'}
           </div>
         </div>
-        <div className="fg-card">
-          <div className="fg-small fg-muted">Net Collected</div>
-          <div style={{ fontSize: 24, fontWeight: 700, marginTop: 6, color: 'var(--fg-success)' }}>
+        <div className="fg-summary-cell">
+          <div className="fg-summary-label">Net collected</div>
+          <div className="fg-summary-value" style={{ color: 'var(--fg-success)' }}>
             {summary ? formatInrPaise(summary.netCollectedPaise) : '—'}
           </div>
-          <div className="fg-small fg-muted" style={{ marginTop: 4 }}>
+          <div className="fg-summary-meta">
             {summary
               ? `Gross ${formatInrPaise(summary.grossCollectedPaise)} · ${summary.paymentCount} payment(s)`
               : 'Loading…'}
           </div>
         </div>
-        <div className="fg-card">
-          <div className="fg-small fg-muted">Refunded</div>
-          <div style={{ fontSize: 24, fontWeight: 700, marginTop: 6 }}>
+        <div className="fg-summary-cell">
+          <div className="fg-summary-label">Refunded</div>
+          <div className="fg-summary-value">
             {summary ? formatInrPaise(summary.refundedPaise) : '—'}
           </div>
-          <div className="fg-small fg-muted" style={{ marginTop: 4 }}>
-            Immutable refund history
-          </div>
+          <div className="fg-summary-meta">Immutable history</div>
         </div>
-        <div className="fg-card">
-          <div className="fg-small fg-muted">Outstanding</div>
-          <div style={{ fontSize: 24, fontWeight: 700, marginTop: 6 }}>
+        <div className="fg-summary-cell">
+          <div className="fg-summary-label">Outstanding</div>
+          <div className="fg-summary-value">
             {summary ? formatInrPaise(summary.outstandingPaise) : '—'}
           </div>
-          <div className="fg-small fg-muted" style={{ marginTop: 4 }}>
-            Billed minus net collected
-          </div>
+          <div className="fg-summary-meta">Billed minus net collected</div>
         </div>
-        <div className="fg-card">
-          <div className="fg-small fg-muted">Overdue</div>
+        <div className="fg-summary-cell">
+          <div className="fg-summary-label">Overdue</div>
           <div
+            className="fg-summary-value"
             style={{
-              fontSize: 24,
-              fontWeight: 700,
-              marginTop: 6,
               color: summary && summary.overdueAmountPaise > 0 ? 'var(--fg-danger)' : undefined,
             }}
           >
             {summary ? formatInrPaise(summary.overdueAmountPaise) : '—'}
           </div>
-          <div className="fg-small fg-muted" style={{ marginTop: 4 }}>
-            {summary ? `${summary.overdueInstallmentsCount} overdue installment(s)` : 'Loading…'}
+          <div className="fg-summary-meta">
+            {summary ? `${summary.overdueInstallmentsCount} installment(s)` : 'Loading…'}
           </div>
         </div>
-      </div>
+      </section>
 
       {loading ? (
         <div className="fg-card" role="status" aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -660,8 +686,46 @@ export function PaymentsPage() {
           )}
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {invoices.map((inv) => {
+        <>
+          <div className="fg-toolbar" style={{ justifyContent: 'space-between' }}>
+            <div className="fg-chip-row" role="group" aria-label="Filter invoices">
+              {(
+                [
+                  { id: 'ALL', label: `All (${invoices.length})` },
+                  { id: 'UNPAID', label: `Unpaid (${invoices.filter((i) => i.outstandingPaise > 0).length})` },
+                  { id: 'OVERDUE', label: `Overdue (${invoices.filter((i) => i.overdueInstallmentsCount > 0).length})` },
+                  { id: 'SETTLED', label: `Settled (${invoices.filter((i) => i.outstandingPaise === 0 && i.totalPaise > 0).length})` },
+                ] as const
+              ).map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  className={`fg-chip${statusFilter === chip.id ? ' active' : ''}`}
+                  aria-pressed={statusFilter === chip.id}
+                  onClick={() => setStatusFilter(chip.id)}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+            <input
+              className="fg-input"
+              style={{ maxWidth: 260 }}
+              placeholder="Search invoice # or learner…"
+              aria-label="Search invoices"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+          {filteredInvoices.length === 0 ? (
+            <div className="fg-card" style={{ textAlign: 'center', padding: 28 }}>
+              <p className="fg-muted" style={{ margin: 0 }}>
+                No invoices match the current filter.
+              </p>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {filteredInvoices.map((inv) => {
             const expanded = Boolean(expandedIds[inv.id]);
             return (
               <section key={inv.id} className="fg-card" style={{ padding: 0, overflow: 'hidden' }}>
@@ -999,7 +1063,9 @@ export function PaymentsPage() {
               </section>
             );
           })}
-        </div>
+            </div>
+          )}
+        </>
       )}
 
       {/* Modal: Create Invoice */}
@@ -1081,15 +1147,7 @@ export function PaymentsPage() {
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {invLines.map((line, idx) => (
-                    <div
-                      key={idx}
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '145px 1fr 110px 85px auto',
-                        gap: 8,
-                        alignItems: 'center',
-                      }}
-                    >
+                    <div key={idx} className="fg-line-item-row">
                       <select
                         className="fg-select"
                         aria-label={`Line ${idx + 1} type`}
@@ -1324,7 +1382,7 @@ export function PaymentsPage() {
             )}
             <form onSubmit={(e) => void handleSaveInstallmentPlan(e)} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {draftInstallments.map((row, idx) => (
-                <div key={idx} style={{ display: 'grid', gridTemplateColumns: '40px 1fr 1fr auto', gap: 8, alignItems: 'center' }}>
+                <div key={idx} className="fg-inst-row">
                   <span className="fg-small fg-muted">#{idx + 1}</span>
                   <input
                     className="fg-input"
@@ -1374,7 +1432,7 @@ export function PaymentsPage() {
                       ...prev,
                       {
                         amountRupees: paiseToRupeesInput(Math.max(0, planTarget.totalPaise - planDraftSumPaise)),
-                        dueDate: new Date().toISOString().slice(0, 10),
+                        dueDate: todayIstIso(),
                       },
                     ])
                   }

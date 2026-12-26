@@ -8,6 +8,8 @@ import {
 import { AlertCircle, Plus, Search } from 'lucide-react';
 import { ApiClientError, apiRequest } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { PageHeader } from '../components/Brand';
+import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
 import { ForbiddenPage } from './StatusPages';
 
@@ -19,6 +21,7 @@ export function LearnersPage() {
 
   const [learners, setLearners] = useState<LearnerDTO[]>([]);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,6 +34,11 @@ export function LearnersPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(search), 300);
+    return () => window.clearTimeout(t);
+  }, [search]);
+
   const loadLearners = useCallback(async () => {
     if (!canRead) return;
     setLoading(true);
@@ -39,7 +47,7 @@ export function LearnersPage() {
       const qs = new URLSearchParams({
         page: '1',
         pageSize: '50',
-        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
       });
       const res = await apiRequest<PaginatedResponse<LearnerDTO>>(`/learners?${qs.toString()}`);
       setLearners(res.data);
@@ -48,7 +56,7 @@ export function LearnersPage() {
     } finally {
       setLoading(false);
     }
-  }, [canRead, search]);
+  }, [canRead, debouncedSearch]);
 
   useEffect(() => {
     void loadLearners();
@@ -86,27 +94,26 @@ export function LearnersPage() {
 
   return (
     <div>
-      <div className="fg-page-header">
-        <div>
-          <h1 className="fg-h1">Learners</h1>
-          <p className="fg-muted" style={{ margin: '4px 0 0' }}>
-            Single searchable learner record with enrolments, entitlements, and document checklist.
-          </p>
-        </div>
-        {canCreate && (
-          <button
-            type="button"
-            className="fg-btn fg-btn-primary"
-            onClick={() => {
-              setFormError(null);
-              setShowCreate(true);
-            }}
-          >
-            <Plus size={16} aria-hidden="true" />
-            <span>Register learner</span>
-          </button>
-        )}
-      </div>
+      <PageHeader
+        kicker="Admissions"
+        title="Learners"
+        subtitle="Single searchable learner record with enrolments, entitlements, and document checklist."
+        actions={
+          canCreate ? (
+            <button
+              type="button"
+              className="fg-btn fg-btn-primary"
+              onClick={() => {
+                setFormError(null);
+                setShowCreate(true);
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />
+              <span>Register learner</span>
+            </button>
+          ) : undefined
+        }
+      />
 
       {error && (
         <div className="fg-alert fg-alert-error" role="alert">
@@ -184,11 +191,11 @@ export function LearnersPage() {
       )}
 
       {showCreate && (
-        <div className="fg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="new-learner-title">
-          <div className="fg-card fg-modal">
-            <h2 id="new-learner-title" className="fg-h2" style={{ marginBottom: 16 }}>
-              Register learner
-            </h2>
+        <Modal
+          title="Register learner"
+          onClose={() => setShowCreate(false)}
+          ariaLabelledBy="new-learner-title"
+        >
             {formError && (
               <div className="fg-alert fg-alert-error" role="alert">
                 <AlertCircle size={18} aria-hidden="true" />
@@ -263,8 +270,7 @@ export function LearnersPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

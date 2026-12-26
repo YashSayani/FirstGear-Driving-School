@@ -19,7 +19,7 @@ import {
   type VehicleOperatingCostSummaryDTO,
 } from '@firstgear/shared';
 import { AlertCircle, ArrowLeft, Plus } from 'lucide-react';
-import { ApiClientError, apiRequest, formatInrPaise, formatIstDateTime } from '../api/client';
+import { ApiClientError, apiRequest, formatInrPaise, formatIstDateTime, todayIstIso } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { StatusBadge } from '../components/StatusBadge';
 
@@ -39,11 +39,12 @@ export function VehicleDetailPage() {
   const canManage = hasPermission(PERMISSIONS.VEHICLE_MANAGE);
 
   const [fleet, setFleet] = useState<FleetPayload | null>(null);
+  const [activeTab, setActiveTab] = useState<'docs' | 'maintenance' | 'fuel' | 'incidents' | 'fines'>('docs');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIstIso();
   // Document form
   const [docType, setDocType] = useState<VehicleDocumentType>('INSURANCE');
   const [docRef, setDocRef] = useState('');
@@ -239,38 +240,55 @@ export function VehicleDetailPage() {
       )}
 
       {/* Operating Cost Summary (FR-VEH-10) */}
-      <div className="fg-grid-cards">
-        <div className="fg-card">
-          <div className="fg-small fg-muted">Total operating cost</div>
-          <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--fg-primary)', marginTop: 6 }}>
+      <section className="fg-summary-strip" aria-label="Vehicle operating cost summary" style={{ marginBottom: 0 }}>
+        <div className="fg-summary-cell">
+          <div className="fg-summary-label">Total operating cost</div>
+          <div className="fg-summary-value" style={{ color: 'var(--fg-primary)' }}>
             {formatInrPaise(summary.totalOperatingCostPaise)}
           </div>
         </div>
-        <div className="fg-card">
-          <div className="fg-small fg-muted">Maintenance &amp; downtime</div>
-          <div style={{ fontSize: 20, fontWeight: 700, marginTop: 6 }}>
-            {formatInrPaise(summary.maintenanceCostPaise)}
-          </div>
-          <div className="fg-small fg-muted">{summary.totalDowntimeHours}h downtime</div>
+        <div className="fg-summary-cell">
+          <div className="fg-summary-label">Maintenance</div>
+          <div className="fg-summary-value">{formatInrPaise(summary.maintenanceCostPaise)}</div>
+          <div className="fg-summary-meta">{summary.totalDowntimeHours}h downtime</div>
         </div>
-        <div className="fg-card">
-          <div className="fg-small fg-muted">Fuel spend</div>
-          <div style={{ fontSize: 20, fontWeight: 700, marginTop: 6 }}>
-            {formatInrPaise(summary.fuelCostPaise)}
-          </div>
-          <div className="fg-small fg-muted">{(summary.totalFuelMl / 1000).toFixed(1)} L logged</div>
+        <div className="fg-summary-cell">
+          <div className="fg-summary-label">Fuel spend</div>
+          <div className="fg-summary-value">{formatInrPaise(summary.fuelCostPaise)}</div>
+          <div className="fg-summary-meta">{(summary.totalFuelMl / 1000).toFixed(1)} L logged</div>
         </div>
-        <div className="fg-card">
-          <div className="fg-small fg-muted">Traffic fines</div>
-          <div style={{ fontSize: 20, fontWeight: 700, marginTop: 6 }}>
-            {formatInrPaise(summary.finesCostPaise)}
-          </div>
-          <div className="fg-small fg-muted">{summary.unassignedFinesCount} under review</div>
+        <div className="fg-summary-cell">
+          <div className="fg-summary-label">Traffic fines</div>
+          <div className="fg-summary-value">{formatInrPaise(summary.finesCostPaise)}</div>
+          <div className="fg-summary-meta">{summary.unassignedFinesCount} under review</div>
         </div>
-      </div>
+      </section>
+
+      <nav className="fg-tabs" role="tablist" aria-label="Vehicle sections">
+        {(
+          [
+            { id: 'docs', label: `Docs (${fleet.documents.length})` },
+            { id: 'maintenance', label: `Maintenance (${fleet.maintenance.length})` },
+            { id: 'fuel', label: `Fuel (${fleet.fuel.length})` },
+            { id: 'incidents', label: `Incidents (${fleet.incidents.length})` },
+            { id: 'fines', label: `Fines (${fleet.fines.length})` },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            className={`fg-tab${activeTab === tab.id ? ' active' : ''}`}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
 
       {/* Vehicle Documents & Expiry Tracking (FR-VEH-06) */}
-      <section className="fg-card">
+      {activeTab === 'docs' && <section className="fg-card">
         <h2 className="fg-h2">Documents &amp; Expiry</h2>
         {canManage && (
           <form onSubmit={handleAddDoc} className="fg-toolbar" style={{ marginTop: 12 }}>
@@ -343,10 +361,10 @@ export function VehicleDetailPage() {
             </table>
           </div>
         )}
-      </section>
+      </section>}
 
       {/* Maintenance & Servicing (FR-VEH-07) */}
-      <section className="fg-card">
+      {activeTab === 'maintenance' && <section className="fg-card">
         <h2 className="fg-h2">Maintenance &amp; Servicing</h2>
         {canManage && (
           <form onSubmit={handleAddMaint} style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 12, alignItems: 'center' }}>
@@ -428,10 +446,10 @@ export function VehicleDetailPage() {
             </table>
           </div>
         )}
-      </section>
+      </section>}
 
       {/* Fuel Logs (FR-VEH-07) */}
-      <section className="fg-card">
+      {activeTab === 'fuel' && <section className="fg-card">
         <h2 className="fg-h2">Fuel Logs</h2>
         {canManage && (
           <form onSubmit={handleAddFuel} className="fg-toolbar" style={{ marginTop: 12 }}>
@@ -496,10 +514,10 @@ export function VehicleDetailPage() {
             </table>
           </div>
         )}
-      </section>
+      </section>}
 
       {/* Incidents & Damage (FR-VEH-08) */}
-      <section className="fg-card">
+      {activeTab === 'incidents' && <section className="fg-card">
         <h2 className="fg-h2">Incidents &amp; Breakdown Reports</h2>
         <form onSubmit={handleAddIncident} className="fg-toolbar" style={{ marginTop: 12 }}>
           <select
@@ -569,10 +587,10 @@ export function VehicleDetailPage() {
             </table>
           </div>
         )}
-      </section>
+      </section>}
 
       {/* Traffic Fines (FR-VEH-09, BR-10) */}
-      <section className="fg-card">
+      {activeTab === 'fines' && <section className="fg-card">
         <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
           <div>
             <h2 className="fg-h2">Traffic Fines</h2>
@@ -644,7 +662,7 @@ export function VehicleDetailPage() {
             </table>
           </div>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

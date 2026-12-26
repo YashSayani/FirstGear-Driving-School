@@ -11,9 +11,12 @@ import {
   type PaginatedResponse,
 } from '@firstgear/shared';
 import { AlertCircle, AlertTriangle, Plus, Search } from 'lucide-react';
-import { ApiClientError, apiRequest, formatInrPaise } from '../api/client';
+import { ApiClientError, apiRequest, formatInrPaise, todayIstIso } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { PageHeader } from '../components/Brand';
+import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
+import { useToast } from '../components/Toast';
 import { ForbiddenPage } from './StatusPages';
 
 interface DuplicateHit {
@@ -25,6 +28,7 @@ interface DuplicateHit {
 
 export function EnquiriesPage() {
   const { hasPermission } = useAuth();
+  const { pushToast } = useToast();
   const navigate = useNavigate();
   const canRead = hasPermission(PERMISSIONS.ENQUIRY_READ);
   const canManage = hasPermission(PERMISSIONS.ENQUIRY_MANAGE);
@@ -33,10 +37,19 @@ export function EnquiriesPage() {
   const [enquiries, setEnquiries] = useState<EnquiryDTO[]>([]);
   const [courses, setCourses] = useState<CourseDTO[]>([]);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Follow-up logger modal
+  const [followupTarget, setFollowupTarget] = useState<EnquiryDTO | null>(null);
+  const [fuOutcome, setFuOutcome] = useState('');
+  const [fuNextStatus, setFuNextStatus] = useState<'CONTACTED' | 'TRIAL_REQUESTED' | 'TRIAL_SCHEDULED' | 'LOST'>('CONTACTED');
+  const [fuNextDate, setFuNextDate] = useState(() => todayIstIso());
+  const [fuNotes, setFuNotes] = useState('');
+  const [fuBusy, setFuBusy] = useState(false);
 
   // Create enquiry state + live duplicate detection
   const [showCreate, setShowCreate] = useState(false);
@@ -56,6 +69,11 @@ export function EnquiriesPage() {
   const [convertCourseId, setConvertCourseId] = useState('');
   const [convertBusy, setConvertBusy] = useState(false);
 
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(search), 300);
+    return () => window.clearTimeout(t);
+  }, [search]);
+
   const loadEnquiries = useCallback(async () => {
     if (!canRead) return;
     setLoading(true);
@@ -64,7 +82,7 @@ export function EnquiriesPage() {
       const qs = new URLSearchParams({
         page: '1',
         pageSize: '50',
-        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
         ...(statusFilter ? { status: statusFilter } : {}),
       });
       const res = await apiRequest<PaginatedResponse<EnquiryDTO>>(`/enquiries?${qs.toString()}`);
@@ -74,7 +92,35 @@ export function EnquiriesPage() {
     } finally {
       setLoading(false);
     }
-  }, [canRead, search, statusFilter]);
+  }, [canRead, debouncedSearch, statusFilter]);
+
+  const handleLogFollowup = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!followupTarget) return;
+    setFuBusy(true);
+    setFormError(null);
+    try {
+      await apiRequest(`/enquiries/${followupTarget.id}/followups`, {
+        method: 'POST',
+        body: {
+          outcome: fuOutcome.trim(),
+          nextStatus: fuNextStatus,
+          ...(fuNextDate ? { nextFollowUpDate: fuNextDate } : {}),
+          ...(fuNotes.trim() ? { notes: fuNotes.trim() } : {}),
+        },
+      });
+      setFollowupTarget(null);
+      setFuOutcome('');
+      setFuNotes('');
+      pushToast('success', `Follow-up logged for ${followupTarget.fullName}.`);
+      setFeedback(`Follow-up logged for ${followupTarget.fullName}.`);
+      await loadEnquiries();
+    } catch (err) {
+      setFormError(err instanceof ApiClientError ? err.message : 'Unable to log follow-up.');
+    } finally {
+      setFuBusy(false);
+    }
+  };
 
   useEffect(() => {
     void loadEnquiries();
@@ -168,28 +214,27 @@ export function EnquiriesPage() {
 
   return (
     <div>
-      <div className="fg-page-header">
-        <div>
-          <h1 className="fg-h1">Enquiries</h1>
-          <p className="fg-muted" style={{ margin: '4px 0 0' }}>
-            Capture calls, walk-ins, and WhatsApp leads. Convert directly without re-entering data.
-          </p>
-        </div>
-        {canManage && (
-          <button
-            type="button"
-            className="fg-btn fg-btn-primary"
-            onClick={() => {
-              setFormError(null);
-              setDuplicates([]);
-              setShowCreate(true);
-            }}
-          >
-            <Plus size={16} aria-hidden="true" />
-            <span>New enquiry</span>
-          </button>
-        )}
-      </div>
+      <PageHeader
+        kicker="Admissions"
+        title="Enquiries"
+        subtitle="Capture calls, walk-ins, and WhatsApp leads. Convert directly without re-entering data."
+        actions={
+          canManage ? (
+            <button
+              type="button"
+              className="fg-btn fg-btn-primary"
+              onClick={() => {
+                setFormError(null);
+                setDuplicates([]);
+                setShowCreate(true);
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />
+              <span>New enquiry</span>
+            </button>
+          ) : undefined
+        }
+      />
 
       {feedback && (
         <div className="fg-alert fg-alert-success" role="status">
@@ -272,25 +317,44 @@ export function EnquiriesPage() {
                     <StatusBadge tone={statusTone(enq.status)} label={enq.status.replace(/_/g, ' ')} />
                   </td>
                   <td>
-                    {enq.convertedLearnerId ? (
-                      <Link to={`/learners/${enq.convertedLearnerId}`} className="fg-btn">
-                        View learner
-                      </Link>
-                    ) : (
-                      canConvert && (
-                        <button
-                          type="button"
-                          className="fg-btn fg-btn-primary"
-                          onClick={() => {
-                            setFormError(null);
-                            setConvertTarget(enq);
-                            setConvertCourseId(enq.interestedCourseId ?? '');
-                          }}
-                        >
-                          Convert
-                        </button>
-                      )
-                    )}
+                    <div className="fg-row-actions">
+                      {enq.convertedLearnerId ? (
+                        <Link to={`/learners/${enq.convertedLearnerId}`} className="fg-btn">
+                          View learner
+                        </Link>
+                      ) : (
+                        <>
+                          {canManage && (
+                            <button
+                              type="button"
+                              className="fg-btn"
+                              onClick={() => {
+                                setFormError(null);
+                                setFollowupTarget(enq);
+                                setFuOutcome('');
+                                setFuNotes('');
+                                setFuNextDate(enq.followUpDate ?? todayIstIso());
+                              }}
+                            >
+                              Follow-up
+                            </button>
+                          )}
+                          {canConvert && (
+                            <button
+                              type="button"
+                              className="fg-btn fg-btn-primary"
+                              onClick={() => {
+                                setFormError(null);
+                                setConvertTarget(enq);
+                                setConvertCourseId(enq.interestedCourseId ?? '');
+                              }}
+                            >
+                              Convert
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -300,11 +364,7 @@ export function EnquiriesPage() {
       )}
 
       {showCreate && (
-        <div className="fg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="new-enq-title">
-          <div className="fg-card fg-modal">
-            <h2 id="new-enq-title" className="fg-h2" style={{ marginBottom: 16 }}>
-              New enquiry
-            </h2>
+        <Modal title="New enquiry" onClose={() => setShowCreate(false)} ariaLabelledBy="new-enq-title">
             {formError && (
               <div className="fg-alert fg-alert-error" role="alert">
                 <AlertCircle size={18} aria-hidden="true" />
@@ -423,20 +483,88 @@ export function EnquiriesPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
+      )}
+
+      {followupTarget && (
+        <Modal
+          title={`Log follow-up — ${followupTarget.fullName}`}
+          subtitle={followupTarget.phone}
+          onClose={() => setFollowupTarget(null)}
+          ariaLabelledBy="fu-title"
+        >
+          {formError && (
+            <div className="fg-alert fg-alert-error" role="alert">
+              <AlertCircle size={18} aria-hidden="true" />
+              <span>{formError}</span>
+            </div>
+          )}
+          <form onSubmit={(e) => void handleLogFollowup(e)}>
+            <div className="fg-field">
+              <label className="fg-label" htmlFor="fu-outcome">Outcome</label>
+              <input
+                id="fu-outcome"
+                className="fg-input"
+                placeholder="e.g., Spoke on call, wants evening trial"
+                required
+                value={fuOutcome}
+                onChange={(e) => setFuOutcome(e.target.value)}
+              />
+            </div>
+            <div className="fg-form-grid-2">
+              <div className="fg-field">
+                <label className="fg-label" htmlFor="fu-status">Next status</label>
+                <select
+                  id="fu-status"
+                  className="fg-select"
+                  value={fuNextStatus}
+                  onChange={(e) => setFuNextStatus(e.target.value as typeof fuNextStatus)}
+                >
+                  <option value="CONTACTED">Contacted</option>
+                  <option value="TRIAL_REQUESTED">Trial Requested</option>
+                  <option value="TRIAL_SCHEDULED">Trial Scheduled</option>
+                  <option value="LOST">Lost</option>
+                </select>
+              </div>
+              <div className="fg-field">
+                <label className="fg-label" htmlFor="fu-date">Next follow-up date</label>
+                <input
+                  id="fu-date"
+                  type="date"
+                  className="fg-input"
+                  value={fuNextDate}
+                  onChange={(e) => setFuNextDate(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="fg-field">
+              <label className="fg-label" htmlFor="fu-notes">Notes (optional)</label>
+              <input
+                id="fu-notes"
+                className="fg-input"
+                value={fuNotes}
+                onChange={(e) => setFuNotes(e.target.value)}
+              />
+            </div>
+            <div className="fg-row-actions" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+              <button type="button" className="fg-btn" onClick={() => setFollowupTarget(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="fg-btn fg-btn-primary" disabled={fuBusy}>
+                {fuBusy ? 'Saving…' : 'Save follow-up'}
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
 
       {convertTarget && (
-        <div className="fg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="conv-title">
-          <div className="fg-card fg-modal">
-            <h2 id="conv-title" className="fg-h2">
-              Convert enquiry to learner
-            </h2>
-            <p className="fg-muted" style={{ marginTop: 8 }}>
-              Creates a learner profile for <strong>{convertTarget.fullName}</strong> (
-              {convertTarget.phone}) reusing captured details. Optionally enrol in a course now.
-            </p>
+        <Modal
+          title="Convert enquiry to learner"
+          subtitle={`Reuses details for ${convertTarget.fullName} (${convertTarget.phone}).`}
+          onClose={() => setConvertTarget(null)}
+          ariaLabelledBy="conv-title"
+        >
             {formError && (
               <div className="fg-alert fg-alert-error" role="alert">
                 <AlertCircle size={18} aria-hidden="true" />
@@ -471,8 +599,7 @@ export function EnquiriesPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

@@ -10,6 +10,7 @@ import {
 import { AlertCircle, Plus, Search } from 'lucide-react';
 import { ApiClientError, apiRequest, formatIstDateTime } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { PageHeader } from '../components/Brand';
 import { StatusBadge } from '../components/StatusBadge';
 import { ForbiddenPage } from './StatusPages';
 
@@ -231,28 +232,27 @@ export function StaffPage() {
 
   return (
     <div>
-      <div className="fg-page-header">
-        <div>
-          <h1 className="fg-h1">Staff &amp; Roles</h1>
-          <p className="fg-muted" style={{ margin: '4px 0 0' }}>
-            Create, review, and deactivate accounts within your authorized branch scope.
-          </p>
-        </div>
-        {canManage && (
-          <button
-            type="button"
-            className="fg-btn fg-btn-primary"
-            onClick={() => {
-              setFormError(null);
-              setFieldErrors({});
-              setShowCreate(true);
-            }}
-          >
-            <Plus size={16} aria-hidden="true" />
-            <span>Add staff</span>
-          </button>
-        )}
-      </div>
+      <PageHeader
+        kicker="Administration"
+        title="Staff & Roles"
+        subtitle="Create, review, and deactivate accounts within your authorized branch scope."
+        actions={
+          canManage ? (
+            <button
+              type="button"
+              className="fg-btn fg-btn-primary"
+              onClick={() => {
+                setFormError(null);
+                setFieldErrors({});
+                setShowCreate(true);
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />
+              <span>Add staff</span>
+            </button>
+          ) : undefined
+        }
+      />
 
       {feedback && (
         <div className="fg-alert fg-alert-success" role="status">

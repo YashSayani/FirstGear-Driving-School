@@ -3,6 +3,7 @@ import { PERMISSIONS, type AuditLogDTO, type PaginatedResponse } from '@firstgea
 import { AlertCircle } from 'lucide-react';
 import { ApiClientError, apiRequest, formatIstDateTime } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { PageHeader } from '../components/Brand';
 import { StatusBadge } from '../components/StatusBadge';
 import { ForbiddenPage } from './StatusPages';
 
@@ -47,14 +48,11 @@ export function AuditLogPage() {
 
   return (
     <div>
-      <div className="fg-page-header">
-        <div>
-          <h1 className="fg-h1">Audit Log</h1>
-          <p className="fg-muted" style={{ margin: '4px 0 0' }}>
-            Append-only history of security and administrative events.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        kicker="Governance"
+        title="Audit Log"
+        subtitle="Append-only history of security and administrative events."
+      />
 
       {error && (
         <div className="fg-alert fg-alert-error" role="alert">

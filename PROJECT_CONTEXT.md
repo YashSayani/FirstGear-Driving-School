@@ -290,18 +290,19 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 16. Latest Completed Task
 
-- **Task ID:** `TASK-016` (2026-12-26)
-- **Summary:** Implemented Phase 8 — Live Dashboard KPIs, Operational & Financial Reports (`GET /reports/overview`), Audited Formula-Injection-Safe CSV Exports (`GET /reports/export`, CWE-1236 protected), `ReportsPage.tsx` (with printable PDF view), live `pg_dump` backup drill (`scripts/backup-restore-check.mjs`), production `npm audit --omit=dev` review, and Phase 8 tests (**58/58 passed**).
+- **Task ID:** `TASK-024` (2026-12-26)
+- **Summary:** Completed **missing features and QA verification** strictly on isolated `firstgear_test` and throwaway `firstgear_restore_check` (`firstgear` untouched). Added migration `0014_qa_missing_features.sql` (applied to `firstgear_test` only), `PROG-01` private vs. learner-visible notes (stripped server-side for Learner/Parent), `LEAD-06` trial booking without enrolment (`trialFeeStatus: 'POLICY_PENDING'`), `BOOK-14` woman-instructor preference field, `REP-03` IST date-range filter on overview & CSV export, `NFR-04` opening-balance import (`dryRun`, validation, atomic rollback), `AUTH-01` safe non-prod `seed-test-accounts.ts`, `PAR-01` live Parent read-only home, `INS-01`/`INS-02` availability & leave drawer, `LES-07` `localStorage` draft autosave, and `LES-08` gearless scooter skill filter. `NFR-03` restore drill (**46/46 tables matched, 0 mismatches**) and `NFR-02` load benchmark (**1,440 learners/enrolments, 1.33 ms list, 8.41 ms agg, 10 concurrent → 1 win / 9 `23P01`**) passed. Full suite: `typecheck`, `lint` (0 warnings), `test` (**78/78**), `build` PASS. Final QA matrix: **117 rows — 74 `PASS`, 0 `FAIL`, 17 `PARTIAL`, 26 `NOT RUN`**.
 
 ---
 
 ## 17. Current Development Status
 
-**`All Core Phases (1–8) Implemented & Verified on PostgreSQL 18.6 — Phases 1–7 on GitHub (7fcc9cd); Phase 8 local ready for push`**
+**`All QA Remediation Phases Complete — 74 PASS / 0 FAIL / 17 PARTIAL / 26 NOT RUN (firstgear_test)`**
 
 ---
 
 ## 18. Recommended Next Task
 
-1. Commit and push Phase 8 to GitHub (`https://github.com/YashSayani/FirstGear-Driving-School`) after secret check (using a generic commit message).
-2. Before production launch: confirm owner decisions (`OD-01`–`OD-15`), plan the `zod` v4 major upgrade (`GHSA-mrhx-c7xc-m3w5`), add staging E2E & restore drill on a separate DB, enable Admin MFA, and configure external email/SMS/malware-scanning/payment-gateway providers if required.
+1. Complete owner policy decisions (`OD-01`–`OD-15`, `VEH-03`, `ENR-08`, `BOOK-09`, `CAN-06`, `CAN-07`, `PAY-09`, email provider for `AUTH-05`) before production launch.
+2. Run signed-in interactive browser QA across all 5 roles (`390`, `834`, `1440px`, keyboard-only, axe/Lighthouse, slow-network throttling) to close the remaining `26` `NOT RUN` / `17` `PARTIAL` checks.
+3. Approve applying migration `0014_qa_missing_features.sql` to `firstgear` (`npm run db:migrate`), decide on committing/pushing pending local UI/UX edits (keeping `FirstGear_figma/` untracked), and schedule the `zod` v4 major upgrade (`GHSA-mrhx-c7xc-m3w5`).

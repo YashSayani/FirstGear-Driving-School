@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useState } from 'react';
-import { PERMISSIONS, type NotificationDTO } from '@firstgear/shared';
+import { PERMISSIONS, type NotificationDTO, type ReminderDispatchResultDTO } from '@firstgear/shared';
 import { AlertCircle, Bell, CheckCheck, RefreshCw } from 'lucide-react';
 import { ApiClientError, apiRequest, formatIstDateTime } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { PageHeader } from '../components/Brand';
 import { StatusBadge } from '../components/StatusBadge';
+import { useToast } from '../components/Toast';
 
 export function NotificationsPage() {
   const { hasPermission } = useAuth();
+  const { pushToast } = useToast();
   const canManageOutbox = hasPermission(PERMISSIONS.SETTINGS_MANAGE);
 
   const [inbox, setInbox] = useState<NotificationDTO[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [outbox, setOutbox] = useState<NotificationDTO[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [dispatchingReminders, setDispatchingReminders] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
+    setLoading(true);
     setError(null);
     try {
       const res = await apiRequest<{ data: NotificationDTO[]; unreadCount: number }>('/notifications');
@@ -28,6 +34,8 @@ export function NotificationsPage() {
       }
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to load notifications.');
+    } finally {
+      setLoading(false);
     }
   }, [canManageOutbox]);
 
@@ -36,14 +44,53 @@ export function NotificationsPage() {
   }, [loadData]);
 
   const markRead = async (id: string) => {
-    await apiRequest(`/notifications/${id}/read`, { method: 'POST' });
-    await loadData();
+    setBusyId(id);
+    setError(null);
+    try {
+      await apiRequest(`/notifications/${id}/read`, { method: 'POST' });
+      pushToast('success', 'Marked as read.');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Unable to mark notification read.');
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const markAllRead = async () => {
-    await apiRequest('/notifications/mark-all-read', { method: 'POST' });
-    setFeedback('All notifications marked read.');
-    await loadData();
+    setBusyId('all');
+    setError(null);
+    try {
+      await apiRequest('/notifications/mark-all-read', { method: 'POST' });
+      setFeedback('All notifications marked read.');
+      pushToast('success', 'All notifications marked read.');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Unable to mark all read.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const runNextDayReminders = async () => {
+    setDispatchingReminders(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ data: ReminderDispatchResultDTO }>(
+        '/notifications/dispatch-reminders',
+        { method: 'POST' },
+      );
+      const d = res.data;
+      const msg = `Next-day reminders (${d.targetDateIst} IST): ${d.createdCount} sent, ${d.skippedDuplicatesCount} deduplicated across ${d.activeLessonsScanned} active lesson(s).`;
+      setFeedback(msg);
+      pushToast('success', msg);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Unable to dispatch reminders.');
+    } finally {
+      setDispatchingReminders(false);
+    }
   };
 
   const retryOutbox = async (id: string) => {
@@ -83,7 +130,12 @@ export function NotificationsPage() {
 
       <div className="fg-card" style={{ marginBottom: 24 }}>
         <h2 className="fg-h3" style={{ marginBottom: 12 }}>My Inbox</h2>
-        {inbox.length === 0 ? (
+        {loading ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} role="status" aria-live="polite">
+            <div className="fg-skeleton" style={{ width: '50%' }} />
+            <div className="fg-skeleton" />
+          </div>
+        ) : inbox.length === 0 ? (
           <div style={{ textAlign: 'center', padding: 28 }}>
             <Bell size={24} className="fg-muted" aria-hidden="true" />
             <p className="fg-muted" style={{ marginTop: 8 }}>No notifications yet.</p>
@@ -114,8 +166,8 @@ export function NotificationsPage() {
                   <div className="fg-small fg-muted">{formatIstDateTime(n.createdAt)}</div>
                 </div>
                 {!n.readAt && (
-                  <button type="button" className="fg-btn" onClick={() => void markRead(n.id)}>
-                    Mark read
+                  <button type="button" className="fg-btn" disabled={busyId === n.id} onClick={() => void markRead(n.id)}>
+                    {busyId === n.id ? 'Saving…' : 'Mark read'}
                   </button>
                 )}
               </div>
@@ -126,9 +178,20 @@ export function NotificationsPage() {
 
       {canManageOutbox && (
         <div className="fg-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 10, flexWrap: 'wrap' }}>
             <h2 className="fg-h3" style={{ margin: 0 }}>Delivery Outbox (Admin)</h2>
-            <StatusBadge tone="warning" label="External providers pending (OD-08)" />
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <StatusBadge tone="warning" label="External providers pending (OD-08)" />
+              <button
+                type="button"
+                className="fg-btn"
+                disabled={dispatchingReminders}
+                onClick={() => void runNextDayReminders()}
+              >
+                <Bell size={14} aria-hidden="true" />
+                <span>{dispatchingReminders ? 'Running…' : 'Run next-day reminders'}</span>
+              </button>
+            </div>
           </div>
           {outbox.length === 0 ? (
             <p className="fg-small fg-muted">No outbox events recorded yet.</p>

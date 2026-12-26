@@ -10,7 +10,9 @@ import { AlertCircle, BookCheck, Plus } from 'lucide-react';
 import { ApiClientError, apiRequest, formatIstDateTime } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { PageHeader } from '../components/Brand';
+import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
+import { useToast } from '../components/Toast';
 import { ForbiddenPage } from './StatusPages';
 
 interface GradedFeedback {
@@ -23,11 +25,13 @@ interface GradedFeedback {
 
 export function TheoryPage() {
   const { hasPermission } = useAuth();
+  const { pushToast } = useToast();
   const canRead = hasPermission(PERMISSIONS.COURSE_READ);
   const canManage = hasPermission(PERMISSIONS.COURSE_MANAGE);
 
   const [questions, setQuestions] = useState<TheoryQuestionDTO[]>([]);
   const [attempts, setAttempts] = useState<TheoryAttemptDTO[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selections, setSelections] = useState<Record<string, number>>({});
   const [lastResult, setLastResult] = useState<{
     scorePercent: number;
@@ -51,6 +55,7 @@ export function TheoryPage() {
 
   const loadData = useCallback(async () => {
     if (!canRead) return;
+    setLoading(true);
     setError(null);
     try {
       const [qRes, aRes] = await Promise.all([
@@ -61,6 +66,8 @@ export function TheoryPage() {
       setAttempts(aRes.data);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to load theory tests.');
+    } finally {
+      setLoading(false);
     }
   }, [canRead]);
 
@@ -128,7 +135,9 @@ export function TheoryPage() {
         };
       }>('/theory/attempts', { method: 'POST', body: { answers } });
       setLastResult(res.data);
-      setFeedback(`Practice test scored server-side: ${res.data.scorePercent}% (${res.data.correctAnswers}/${res.data.totalQuestions}).`);
+      const msg = `Practice test scored server-side: ${res.data.scorePercent}% (${res.data.correctAnswers}/${res.data.totalQuestions}).`;
+      setFeedback(msg);
+      pushToast('success', msg);
       await loadData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to submit practice attempt.');
@@ -180,7 +189,12 @@ export function TheoryPage() {
 
       <div className="fg-card" style={{ marginBottom: 24 }}>
         <h2 className="fg-h3" style={{ marginBottom: 12 }}>Practice Quiz ({activeQuestions.length} active question(s))</h2>
-        {activeQuestions.length === 0 ? (
+        {loading ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} role="status" aria-live="polite">
+            <div className="fg-skeleton" style={{ width: '60%' }} />
+            <div className="fg-skeleton" />
+          </div>
+        ) : activeQuestions.length === 0 ? (
           <div style={{ textAlign: 'center', padding: 24 }}>
             <BookCheck size={24} className="fg-muted" aria-hidden="true" />
             <p className="fg-muted" style={{ marginTop: 8 }}>No active theory questions yet. Admins can add questions above.</p>
@@ -261,9 +275,12 @@ export function TheoryPage() {
       </div>
 
       {showAdd && (
-        <div className="fg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="th-modal-title">
-          <div className="fg-card fg-modal" style={{ maxWidth: 560 }}>
-            <h2 id="th-modal-title" className="fg-h2" style={{ marginBottom: 12 }}>Add Theory Question</h2>
+        <Modal
+          title="Add Theory Question"
+          maxWidth={560}
+          onClose={() => setShowAdd(false)}
+          ariaLabelledBy="th-modal-title"
+        >
             <form onSubmit={(e) => void handleAddQuestion(e)} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div className="fg-field">
                 <label className="fg-label" htmlFor="th-cat">Category</label>
@@ -297,8 +314,7 @@ export function TheoryPage() {
                 <button type="submit" className="fg-btn fg-btn-primary" disabled={submitting}>Save question</button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

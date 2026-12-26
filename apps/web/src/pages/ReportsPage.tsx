@@ -10,6 +10,7 @@ import { ApiClientError, apiRequest, formatInrPaise, formatIstDateTime } from '.
 import { useAuth } from '../auth/AuthContext';
 import { PageHeader } from '../components/Brand';
 import { StatusBadge } from '../components/StatusBadge';
+import { useToast } from '../components/Toast';
 import { ForbiddenPage } from './StatusPages';
 
 const EXPORT_LABELS: Record<ReportExportType, string> = {
@@ -23,27 +24,40 @@ const EXPORT_LABELS: Record<ReportExportType, string> = {
 
 export function ReportsPage() {
   const { hasPermission } = useAuth();
+  const { pushToast } = useToast();
   const canView = hasPermission(PERMISSIONS.REPORT_VIEW);
   const canExport = hasPermission(PERMISSIONS.REPORT_EXPORT);
 
   const [overview, setOverview] = useState<DashboardOverviewDTO | null>(null);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState<ReportExportType | null>(null);
+
+  const buildDateQuery = useCallback(() => {
+    const params = new URLSearchParams();
+    if (dateFrom) params.set('dateFrom', dateFrom);
+    if (dateTo) params.set('dateTo', dateTo);
+    const qs = params.toString();
+    return qs ? `?${qs}` : '';
+  }, [dateFrom, dateTo]);
 
   const loadOverview = useCallback(async () => {
     if (!canView) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await apiRequest<{ data: DashboardOverviewDTO }>('/reports/overview');
+      const res = await apiRequest<{ data: DashboardOverviewDTO }>(
+        `/reports/overview${buildDateQuery()}`,
+      );
       setOverview(res.data);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to load reports.');
     } finally {
       setLoading(false);
     }
-  }, [canView]);
+  }, [canView, buildDateQuery]);
 
   useEffect(() => {
     void loadOverview();
@@ -55,7 +69,10 @@ export function ReportsPage() {
     setError(null);
     setExporting(type);
     try {
-      const res = await fetch(`/api/v1/reports/export?type=${encodeURIComponent(type)}`, {
+      const params = new URLSearchParams({ type });
+      if (dateFrom) params.set('dateFrom', dateFrom);
+      if (dateTo) params.set('dateTo', dateTo);
+      const res = await fetch(`/api/v1/reports/export?${params.toString()}`, {
         credentials: 'include',
       });
       if (!res.ok) {
@@ -70,8 +87,11 @@ export function ReportsPage() {
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
+      pushToast('success', `Downloaded ${EXPORT_LABELS[type]}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to export CSV.');
+      const msg = err instanceof Error ? err.message : 'Unable to export CSV.';
+      setError(msg);
+      pushToast('error', msg);
     } finally {
       setExporting(null);
     }
@@ -91,6 +111,41 @@ export function ReportsPage() {
         }
       />
 
+      <section className="fg-card" style={{ marginBottom: 18 }}>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <label className="fg-field" style={{ minWidth: 160 }}>
+            <span className="fg-label">From date (IST)</span>
+            <input
+              type="date"
+              className="fg-input"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+            />
+          </label>
+          <label className="fg-field" style={{ minWidth: 160 }}>
+            <span className="fg-label">To date (IST)</span>
+            <input
+              type="date"
+              className="fg-input"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+            />
+          </label>
+          {(dateFrom || dateTo) && (
+            <button
+              type="button"
+              className="fg-btn"
+              onClick={() => {
+                setDateFrom('');
+                setDateTo('');
+              }}
+            >
+              Clear filter
+            </button>
+          )}
+        </div>
+      </section>
+
       {error && (
         <div className="fg-alert fg-alert-error" role="alert">
           <AlertCircle size={18} aria-hidden="true" />
@@ -99,7 +154,11 @@ export function ReportsPage() {
       )}
 
       {loading || !overview ? (
-        <div className="fg-card">Loading live reports…</div>
+        <div className="fg-card" role="status" aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="fg-skeleton" style={{ width: '35%' }} />
+          <div className="fg-skeleton" />
+          <div className="fg-skeleton" />
+        </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div className="fg-small fg-muted">

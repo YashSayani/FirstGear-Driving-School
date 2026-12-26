@@ -1,12 +1,16 @@
 import { useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
+  Banknote,
+  Bell,
+  BookCheck,
   BookOpen,
   Calendar,
   Car,
   ChevronDown,
   ChevronRight,
   ClipboardList,
+  FileBadge,
   GraduationCap,
   LayoutDashboard,
   LogOut,
@@ -28,6 +32,10 @@ const ROUTE_LABELS: Record<string, string> = {
   '/schedule': 'Schedule',
   '/vehicles': 'Vehicles',
   '/payments': 'Payments & Billing',
+  '/rto': 'RTO & Licences',
+  '/theory': 'Theory Practice',
+  '/notifications': 'Notifications',
+  '/compensation': 'Compensation',
   '/courses': 'Courses',
   '/instructors': 'Instructors',
   '/staff': 'Staff & Roles',
@@ -101,9 +109,33 @@ export function AppShell() {
       icon: Wallet,
       show: hasPermission(PERMISSIONS.PAYMENT_READ),
     },
+    {
+      to: '/rto',
+      label: 'RTO & Licences',
+      icon: FileBadge,
+      show: hasPermission(PERMISSIONS.LEARNER_READ),
+    },
+    {
+      to: '/theory',
+      label: 'Theory',
+      icon: BookCheck,
+      show: hasPermission(PERMISSIONS.COURSE_READ),
+    },
+    {
+      to: '/notifications',
+      label: 'Notifications',
+      icon: Bell,
+      show: true,
+    },
   ].filter((item) => item.show);
 
   const managementNav = [
+    {
+      to: '/compensation',
+      label: 'Compensation',
+      icon: Banknote,
+      show: hasPermission(PERMISSIONS.COMPENSATION_READ),
+    },
     {
       to: '/staff',
       label: 'Staff & Roles',

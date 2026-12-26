@@ -60,6 +60,10 @@ export const PERMISSIONS = {
   INSTALLMENT_EXTEND_DUE_DATE: 'installment.extend_due_date',
   REPORT_VIEW: 'report.view',
   REPORT_EXPORT: 'report.export',
+
+  // Phase 7 active permissions (RTO, Theory, Compensation)
+  COMPENSATION_READ: 'compensation.read',
+  COMPENSATION_MANAGE: 'compensation.manage',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -116,6 +120,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[
     PERMISSIONS.INSTALLMENT_EXTEND_DUE_DATE,
     PERMISSIONS.REPORT_VIEW,
     PERMISSIONS.REPORT_EXPORT,
+    PERMISSIONS.COMPENSATION_READ,
+    PERMISSIONS.COMPENSATION_MANAGE,
   ],
   [ROLES.RECEPTIONIST]: [
     PERMISSIONS.BRANCH_READ,
@@ -149,6 +155,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[
     PERMISSIONS.LESSON_COMPLETE,
     PERMISSIONS.AVAILABILITY_MANAGE,
     PERMISSIONS.ATTENDANCE_RECORD,
+    PERMISSIONS.COMPENSATION_READ,
   ],
   [ROLES.LEARNER]: [
     PERMISSIONS.BRANCH_READ,

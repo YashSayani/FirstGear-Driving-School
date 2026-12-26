@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AppShell } from './components/AppShell';
 import { AuditLogPage } from './pages/AuditLogPage';
+import { CompensationPage } from './pages/CompensationPage';
 import { CoursesPage } from './pages/CoursesPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { EnquiriesPage } from './pages/EnquiriesPage';
@@ -11,11 +12,14 @@ import { InstructorsPage } from './pages/InstructorsPage';
 import { LearnerDetailPage } from './pages/LearnerDetailPage';
 import { LearnersPage } from './pages/LearnersPage';
 import { LoginPage } from './pages/LoginPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { RtoPage } from './pages/RtoPage';
 import { SchedulePage } from './pages/SchedulePage';
 import { StaffPage } from './pages/StaffPage';
 import { NotFoundPage } from './pages/StatusPages';
+import { TheoryPage } from './pages/TheoryPage';
 import { VehicleDetailPage } from './pages/VehicleDetailPage';
 import { VehiclesPage } from './pages/VehiclesPage';
 
@@ -65,6 +69,10 @@ export function App() {
             <Route path="/vehicles" element={<VehiclesPage />} />
             <Route path="/vehicles/:vehicleId" element={<VehicleDetailPage />} />
             <Route path="/payments" element={<PaymentsPage />} />
+            <Route path="/rto" element={<RtoPage />} />
+            <Route path="/theory" element={<TheoryPage />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/compensation" element={<CompensationPage />} />
             <Route path="/courses" element={<CoursesPage />} />
             <Route path="/instructors" element={<InstructorsPage />} />
             <Route path="/staff" element={<StaffPage />} />

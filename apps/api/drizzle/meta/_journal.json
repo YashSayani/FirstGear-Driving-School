@@ -85,6 +85,20 @@
       "when": 1798294029526,
       "tag": "0011_finance_immutability_and_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798297425812,
+      "tag": "0012_perfect_silhouette",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798297429130,
+      "tag": "0013_phase7_checks",
+      "breakpoints": true
     }
   ]
 }

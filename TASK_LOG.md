@@ -411,3 +411,36 @@
   - `npm run build` — PASS (exit 0; web bundle `427.98 kB` JS / `13.66 kB` CSS)
 - **Known issues:** Phase 6 is local only (not yet pushed to GitHub). `OD-05` (refund calculation policy) and `OD-06` (GST rates/inclusive-exclusive/CGST-SGST-IGST) remain pending owner confirmation.
 - **Next recommended task:** Commit and push Phase 6 to GitHub (using a generic commit message), then start **Phase 7 — RTO, Theory Tests, Portals, Compensation, Notifications & Optional Payment Gateway**.
+
+---
+
+## TASK-015 — Phase 7 RTO, Theory, Notifications, Compensation, Guardian Links & Gateway Boundary
+- **Date:** 2026-12-26
+- **Task description:** Implement Phase 7 modules across `packages/shared`, `apps/api`, PostgreSQL (`0012` & `0013`), and `apps/web`: RTO & Learner Licence workflow (`FR-RTO-01`–`09`, `BR-08`, `OD-14`), Theory Practice Tests with server-side grading (`FR-THEORY-01`–`04`), Notifications inbox & deduplicated outbox (`FR-NOTIFY-01`–`04`, `07`, `08`, `OD-08`), Instructor Compensation strictly from `COMPLETED` lessons (`FR-COMP-01`–`04`, `OD-07`), Parent/Guardian consent links & revocation (`BR-09`, `OD-09`), and fail-closed Payment Gateway adapter + HMAC-SHA256 webhook helper (`FR-PAY-12`).
+- **Files created:**
+  - `packages/shared`: `src/phase7.ts`, `tests/phase7.test.ts`
+  - `apps/api`: `src/db/schema/phase7.ts`, `src/lib/payment-gateway.ts`, `drizzle/0012_perfect_silhouette.sql`, `drizzle/0013_phase7_checks.sql`, `drizzle/meta/0012_snapshot.json`, `drizzle/meta/0013_snapshot.json`, `src/modules/rto/rto.routes.ts`, `src/modules/theory/theory.routes.ts`, `src/modules/notifications/notifications.routes.ts`, `src/modules/compensation/compensation.routes.ts`, `src/modules/guardians/guardians.routes.ts`, `tests/payment-gateway.test.ts`
+  - `apps/web`: `src/pages/{RtoPage,TheoryPage,NotificationsPage,CompensationPage}.tsx`
+- **Files modified:**
+  - `packages/shared/src/rbac.ts` (added `compensation.read`, `compensation.manage`), `packages/shared/src/index.ts`
+  - `apps/api/src/db/schema/index.ts`, `apps/api/src/app.ts`, `apps/api/drizzle/meta/_journal.json`
+  - `apps/web/src/components/AppShell.tsx`, `apps/web/src/App.tsx`, `apps/web/src/pages/DashboardPage.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** Applied `0012` & `0013` (**46 tables live**): added `rto_cases`, `test_appointments`, `theory_questions`, `theory_attempts`, `notifications`, `instructor_comp_rules`, `instructor_comp_records`, and `guardian_links` with domain `CHECK` constraints and `notifications_dedup_key_uidx`. Re-ran `npm run db:seed` to add `compensation.read` and `compensation.manage` idempotently.
+- **API changes:** Added `/api/v1/rto/*`, `/api/v1/theory/*`, `/api/v1/notifications/*`, `/api/v1/compensation/*`, `/api/v1/learners/:learnerId/guardians`, `/api/v1/guardian-links/:linkId/revoke`, and fail-closed `POST /api/v1/webhooks/payments/:provider`.
+- **Security considerations:**
+  - Theory quiz endpoint strips `correctOptionIndex` and `explanation` for callers without `course.manage`; scoring runs strictly server-side.
+  - Notifications inbox strictly scoped to `recipient_user_id = req.auth.userId`; deduplicated by unique `dedup_key`.
+  - Compensation restricts Receptionist access via new `compensation.read` permission; Instructors can view only own records; only `COMPLETED` lessons count.
+  - Guardian links default `canViewPayments: false`, require `consentNotes`, and revoking preserves learner history (`BR-09`).
+  - Payment gateway webhook fails closed (`503`) until a provider & signing secret are configured; constant-time HMAC-SHA256 helper unit-tested.
+- **Tests executed and actual results:**
+  - `npm run db:migrate` & `npm run db:seed` — PASS (exit 0)
+  - Live PostgreSQL constraint proof (`verify-phase7-db.mjs`, rolled back cleanly) — PASS (**46 tables**, `compensation.read`/`compensation.manage` seeded, **3/3** checks blocked)
+  - `npm run typecheck` — PASS (exit 0)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **53/53 passed**: shared 20, api 31, web 2)
+  - `npm run build` — PASS (exit 0; web bundle `467.75 kB` JS / `13.66 kB` CSS)
+- **Known issues:** Phase 7 is local only (not yet pushed). External email/SMS/WhatsApp providers (`OD-08`), compensation policy (`OD-07`), parent consent policy (`OD-09`), and payment gateway (`FR-PAY-12`) remain intentionally disabled/pending until owner confirmation.
+- **Next recommended task:** Commit and push Phase 7 (generic commit message), then proceed to **Phase 8 — Dashboard KPIs, Safe CSV/PDF Exports, E2E Verification & Deployment Hardening**.

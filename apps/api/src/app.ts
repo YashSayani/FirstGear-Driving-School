@@ -17,15 +17,20 @@ import { createAuthRepository } from './modules/auth/auth.repository.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createAuthService } from './modules/auth/auth.service.js';
 import { createBranchesRouter } from './modules/branches/branches.routes.js';
+import { createCompensationRouter } from './modules/compensation/compensation.routes.js';
 import { createCoursesRouter } from './modules/courses/courses.routes.js';
 import { createDocumentsRouter } from './modules/documents/documents.routes.js';
 import { createEnquiriesRouter } from './modules/enquiries/enquiries.routes.js';
 import { createFinanceRouter } from './modules/finance/finance.routes.js';
 import { createFleetRouter } from './modules/fleet/fleet.routes.js';
+import { createGuardiansAndWebhooksRouter } from './modules/guardians/guardians.routes.js';
 import { createInstructorsRouter } from './modules/instructors/instructors.routes.js';
 import { createLearnersRouter } from './modules/learners/learners.routes.js';
+import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
 import { createProgressRouter } from './modules/progress/progress.routes.js';
+import { createRtoRouter } from './modules/rto/rto.routes.js';
 import { createSchedulingRouter } from './modules/scheduling/scheduling.routes.js';
+import { createTheoryRouter } from './modules/theory/theory.routes.js';
 import { createUsersRepository } from './modules/users/users.repository.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
 import { createUsersService } from './modules/users/users.service.js';
@@ -211,6 +216,26 @@ export function createApp(deps: AppDependencies) {
   apiV1.use(
     '/',
     createDocumentsRouter(db, fileStorage, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/',
+    createRtoRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/',
+    createTheoryRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/',
+    createNotificationsRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/',
+    createCompensationRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/',
+    createGuardiansAndWebhooksRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
   );
 
   app.use('/api/v1', apiV1);

@@ -1,10 +1,13 @@
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
+  Bell,
+  BookCheck,
   BookOpen,
   Calendar,
   Car,
   ClipboardList,
+  FileBadge,
   GraduationCap,
   Wallet,
   Zap,
@@ -68,6 +71,33 @@ export function DashboardPage() {
       primary: false,
     },
     {
+      title: 'RTO & Learner Licence',
+      desc: 'Track licence status, official expiry dates, 30-day test reminders, and test appointments.',
+      to: '/rto',
+      cta: 'Open RTO',
+      icon: FileBadge,
+      show: hasPermission(PERMISSIONS.LEARNER_READ),
+      primary: false,
+    },
+    {
+      title: 'Theory Practice',
+      desc: 'Road signs & traffic rules quizzes graded server-side with topic-level breakdowns.',
+      to: '/theory',
+      cta: 'Open theory',
+      icon: BookCheck,
+      show: hasPermission(PERMISSIONS.COURSE_READ),
+      primary: false,
+    },
+    {
+      title: 'Notifications',
+      desc: 'In-app inbox and Admin delivery outbox tracking external retries and deduplication.',
+      to: '/notifications',
+      cta: 'Open inbox',
+      icon: Bell,
+      show: true,
+      primary: false,
+    },
+    {
       title: 'Courses',
       desc: 'Configure packages, prices in ₹, and separate practical/theory/simulator entitlements.',
       to: '/courses',
@@ -84,7 +114,7 @@ export function DashboardPage() {
         kicker={`${roleLabel} workspace`}
         title={`Welcome, ${session.user.fullName}`}
         subtitle={`${session.branches.map((b) => b.name).join(', ') || 'No active branch'} · Pune, Maharashtra (IST)`}
-        actions={<StatusBadge tone="info" label="Phase 6: Finance & Billing" />}
+        actions={<StatusBadge tone="info" label="Phase 7: Extended Modules" />}
       />
 
       <section className="fg-hero-banner">
@@ -136,8 +166,8 @@ export function DashboardPage() {
           <StatusBadge tone="warning" label="Policy pending (OD-01 to OD-15)" />
         </div>
         <p className="fg-muted" style={{ margin: '8px 0 0' }}>
-          RTO licence tracking, theory tests, parent/learner portals, instructor compensation,
-          notifications, and reporting/deployment hardening are scheduled for Phases 7–8.
+          Live dashboard KPIs, safe CSV/PDF report exports, E2E verification, backup/restore drill,
+          and deployment hardening are scheduled for Phase 8.
         </p>
       </div>
     </div>

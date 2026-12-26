@@ -41,6 +41,12 @@ export interface UsersRepository {
     patch: { fullName?: string; phone?: string | null },
   ): Promise<void>;
   updateStatus(executor: DbExecutor, userId: string, isActive: boolean): Promise<void>;
+  replaceUserRole(
+    executor: DbExecutor,
+    userId: string,
+    roleId: string,
+    assignedByUserId: string,
+  ): Promise<void>;
 }
 
 async function hydrateUsers(
@@ -270,6 +276,15 @@ export function createUsersRepository(): UsersRepository {
         .update(users)
         .set({ isActive, updatedAt: new Date() })
         .where(eq(users.id, userId));
+    },
+
+    async replaceUserRole(executor, userId, roleId, assignedByUserId) {
+      await executor.delete(userRoles).where(eq(userRoles.userId, userId));
+      await executor.insert(userRoles).values({
+        userId,
+        roleId,
+        assignedByUserId,
+      });
     },
   };
 }

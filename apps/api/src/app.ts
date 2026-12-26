@@ -22,9 +22,11 @@ import { createDocumentsRouter } from './modules/documents/documents.routes.js';
 import { createEnquiriesRouter } from './modules/enquiries/enquiries.routes.js';
 import { createInstructorsRouter } from './modules/instructors/instructors.routes.js';
 import { createLearnersRouter } from './modules/learners/learners.routes.js';
+import { createSchedulingRouter } from './modules/scheduling/scheduling.routes.js';
 import { createUsersRepository } from './modules/users/users.repository.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
 import { createUsersService } from './modules/users/users.service.js';
+import { createVehiclesRouter } from './modules/vehicles/vehicles.routes.js';
 import { createLocalFileStorage } from './lib/storage.js';
 import { sql } from 'drizzle-orm';
 
@@ -182,6 +184,14 @@ export function createApp(deps: AppDependencies) {
   apiV1.use(
     '/learners',
     createLearnersRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/vehicles',
+    createVehiclesRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/',
+    createSchedulingRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
   );
   apiV1.use(
     '/',

@@ -3,6 +3,7 @@ import {
   createStaffSchema,
   listUsersQuerySchema,
   PERMISSIONS,
+  updateStaffRoleSchema,
   updateStaffSchema,
   updateStaffStatusSchema,
   uuidSchema,
@@ -93,6 +94,24 @@ export function createUsersRouter(
         const userId = parseParam(uuidSchema, req.params.userId, 'userId');
         const input = parseBody(updateStaffStatusSchema, req);
         const updated = await usersService.updateStatus(req.auth!, userId, input, req.requestId);
+        res.status(200).json({ data: updated });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.patch(
+    '/:userId/role',
+    requireAuth,
+    requireCsrf,
+    requirePermission(PERMISSIONS.USER_MANAGE),
+    requirePermission(PERMISSIONS.ROLE_ASSIGN),
+    async (req, res, next) => {
+      try {
+        const userId = parseParam(uuidSchema, req.params.userId, 'userId');
+        const input = parseBody(updateStaffRoleSchema, req);
+        const updated = await usersService.updateRole(req.auth!, userId, input, req.requestId);
         res.status(200).json({ data: updated });
       } catch (err) {
         next(err);

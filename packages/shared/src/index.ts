@@ -3,3 +3,4 @@ export * from './errors.js';
 export * from './dtos.js';
 export * from './schemas.js';
 export * from './phase2.js';
+export * from './phase3.js';

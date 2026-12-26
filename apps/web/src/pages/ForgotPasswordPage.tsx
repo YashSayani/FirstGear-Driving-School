@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle2, MapPin } from 'lucide-react';
 import { ApiClientError, apiRequest } from '../api/client';
+import { Brand, RoadArt } from '../components/Brand';
 
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -32,67 +33,82 @@ export function ForgotPasswordPage() {
   };
 
   return (
-    <div className="fg-auth-layout">
-      <div className="fg-card fg-auth-card">
-        <div className="fg-brand" style={{ marginBottom: 8 }}>
-          <span className="fg-brand-mark" aria-hidden="true">
-            FG
-          </span>
-          <span>FirstGear</span>
+    <main className="fg-auth-split">
+      <section className="fg-auth-hero">
+        <Brand darkSurface />
+        <div className="fg-auth-hero-art">
+          <RoadArt />
         </div>
-        <h1 className="fg-h1" style={{ marginTop: 12 }}>
-          Reset password
-        </h1>
-        <p className="fg-muted" style={{ margin: '4px 0 24px' }}>
-          Enter your email address. If an active account exists, reset instructions will be queued.
-        </p>
-
-        {error && (
-          <div className="fg-alert fg-alert-error" role="alert">
-            <AlertCircle size={18} aria-hidden="true" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {successMessage && (
-          <div className="fg-alert fg-alert-success" role="status">
-            <CheckCircle2 size={18} aria-hidden="true" />
-            <span>{successMessage}</span>
-          </div>
-        )}
-
-        <form onSubmit={(e) => void handleSubmit(e)}>
-          <div className="fg-field">
-            <label className="fg-label" htmlFor="forgot-email">
-              Email address
-            </label>
-            <input
-              id="forgot-email"
-              className="fg-input"
-              type="email"
-              autoComplete="username"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
-
-          <button
-            type="submit"
-            className="fg-btn fg-btn-primary"
-            style={{ width: '100%' }}
-            disabled={submitting}
-          >
-            {submitting ? 'Submitting…' : 'Request reset link'}
-          </button>
-        </form>
-
-        <div style={{ marginTop: 16, textAlign: 'center' }}>
-          <Link to="/login" className="fg-small">
-            Back to sign in
-          </Link>
+        <div className="fg-auth-hero-copy">
+          <p className="fg-auth-location">
+            <MapPin size={17} aria-hidden="true" />
+            <span>Pune, India</span>
+          </p>
+          <h1 className="fg-auth-headline">Account recovery.</h1>
+          <p className="fg-auth-tagline">
+            Single-use, expiring password reset tokens keep your school account secure.
+          </p>
         </div>
-      </div>
-    </div>
+        <div className="fg-auth-footer">FIRSTGEAR · DRIVING SCHOOL MANAGEMENT</div>
+      </section>
+
+      <section className="fg-auth-pane">
+        <div className="fg-auth-form-wrap">
+          <h2 className="fg-h1">Reset your password</h2>
+          <p className="fg-subtitle" style={{ marginBottom: 24 }}>
+            Enter your email address. If an active account exists, reset instructions will be
+            queued.
+          </p>
+
+          {error && (
+            <div className="fg-alert fg-alert-error" role="alert">
+              <AlertCircle size={18} aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {successMessage && (
+            <div className="fg-alert fg-alert-success" role="status">
+              <CheckCircle2 size={18} aria-hidden="true" />
+              <span>{successMessage}</span>
+            </div>
+          )}
+
+          <form onSubmit={(e) => void handleSubmit(e)}>
+            <div className="fg-field">
+              <label className="fg-label" htmlFor="forgot-email">
+                Email address
+              </label>
+              <input
+                id="forgot-email"
+                className="fg-input"
+                type="email"
+                autoComplete="username"
+                placeholder="you@firstgear.in"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="fg-btn fg-btn-primary"
+              style={{ width: '100%' }}
+              disabled={submitting}
+            >
+              {submitting ? 'Submitting…' : 'Request reset link'}
+            </button>
+          </form>
+
+          <div style={{ marginTop: 12 }}>
+            <Link to="/login" className="fg-btn fg-btn-ghost" style={{ width: '100%' }}>
+              <ArrowLeft size={16} aria-hidden="true" />
+              <span>Back to sign in</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+    </main>
   );
 }

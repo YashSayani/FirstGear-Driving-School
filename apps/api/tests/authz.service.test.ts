@@ -223,4 +223,75 @@ describe('users service security invariants', () => {
       mockTx,
     );
   });
+
+  it('prevents an admin from removing their own ADMIN role', async () => {
+    const adminAuth = makeAuthContext();
+    const service = createUsersService(
+      {} as DbClient,
+      {} as UsersRepository,
+      {} as AuthRepository,
+      { record: vi.fn() } as unknown as AuditService,
+    );
+
+    await expect(
+      service.updateRole(
+        adminAuth,
+        adminAuth.userId,
+        { roleCode: ROLES.RECEPTIONIST },
+        'req-self-role',
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: ERROR_CODES.INVALID_STATE_TRANSITION,
+    });
+  });
+
+  it('revokes active sessions and audits when changing another staff member role', async () => {
+    const adminAuth = makeAuthContext();
+    const targetId = '33333333-3333-4333-8333-333333333333';
+    const existingTarget: UserDTO = {
+      ...adminAuth.user,
+      id: targetId,
+      email: 'desk@firstgear.in',
+      roles: [ROLES.RECEPTIONIST],
+    };
+
+    const replaceUserRole = vi.fn().mockResolvedValue(undefined);
+    const revokeAllUserSessions = vi.fn().mockResolvedValue(undefined);
+    const record = vi.fn().mockResolvedValue(undefined);
+    const mockTx = {};
+
+    const service = createUsersService(
+      { transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx)) } as unknown as DbClient,
+      {
+        findByIdScoped: vi
+          .fn()
+          .mockResolvedValueOnce(existingTarget)
+          .mockResolvedValueOnce({ ...existingTarget, roles: [ROLES.INSTRUCTOR] }),
+        findRoleIdByCode: vi.fn().mockResolvedValue('role-instructor-id'),
+        replaceUserRole,
+      } as unknown as UsersRepository,
+      { revokeAllUserSessions } as unknown as AuthRepository,
+      { record, list: vi.fn() },
+    );
+
+    const updated = await service.updateRole(
+      adminAuth,
+      targetId,
+      { roleCode: ROLES.INSTRUCTOR },
+      'req-role-change',
+    );
+
+    expect(updated.roles).toEqual([ROLES.INSTRUCTOR]);
+    expect(replaceUserRole).toHaveBeenCalledWith(mockTx, targetId, 'role-instructor-id', adminAuth.userId);
+    expect(revokeAllUserSessions).toHaveBeenCalledWith(mockTx, targetId);
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'user.role_updated',
+        targetId,
+        outcome: 'SUCCESS',
+      }),
+      mockTx,
+    );
+  });
 });

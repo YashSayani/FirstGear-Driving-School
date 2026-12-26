@@ -37,7 +37,12 @@ export const PERMISSIONS = {
   DOCUMENT_UPLOAD: 'document.upload',
   DOCUMENT_VERIFY: 'document.verify',
 
-  // Baseline permissions reserved for Phase 3+ modules (RBAC_MATRIX.md)
+  // Phase 3 active permissions (Scheduling & Fleet baseline)
+  AVAILABILITY_MANAGE: 'availability.manage',
+  LESSON_CANCEL: 'lesson.cancel',
+  LESSON_COMPLETE: 'lesson.complete',
+
+  // Baseline permissions reserved for Phase 4+ modules (RBAC_MATRIX.md)
   LEARNER_READ: 'learner.read',
   LEARNER_CREATE: 'learner.create',
   LEARNER_UPDATE: 'learner.update',
@@ -98,6 +103,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[
     PERMISSIONS.LESSON_READ,
     PERMISSIONS.LESSON_SCHEDULE,
     PERMISSIONS.LESSON_RESCHEDULE,
+    PERMISSIONS.LESSON_CANCEL,
+    PERMISSIONS.LESSON_COMPLETE,
+    PERMISSIONS.AVAILABILITY_MANAGE,
     PERMISSIONS.ATTENDANCE_RECORD,
     PERMISSIONS.ATTENDANCE_OVERRIDE,
     PERMISSIONS.VEHICLE_READ,
@@ -126,6 +134,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[
     PERMISSIONS.LESSON_READ,
     PERMISSIONS.LESSON_SCHEDULE,
     PERMISSIONS.LESSON_RESCHEDULE,
+    PERMISSIONS.LESSON_CANCEL,
     PERMISSIONS.VEHICLE_READ,
     PERMISSIONS.PAYMENT_READ,
     PERMISSIONS.PAYMENT_RECORD_OFFLINE,
@@ -137,6 +146,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[
     PERMISSIONS.INSTRUCTOR_READ,
     PERMISSIONS.LEARNER_READ,
     PERMISSIONS.LESSON_READ,
+    PERMISSIONS.LESSON_COMPLETE,
+    PERMISSIONS.AVAILABILITY_MANAGE,
     PERMISSIONS.ATTENDANCE_RECORD,
   ],
   [ROLES.LEARNER]: [

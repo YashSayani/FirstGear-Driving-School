@@ -12,12 +12,13 @@ export default tseslint.config(
       '**/build/**',
       '**/coverage/**',
       'apps/api/drizzle/**',
+      'FirstGear_figma/**',
     ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['packages/shared/**/*.ts', 'apps/api/**/*.ts'],
+    files: ['packages/shared/**/*.ts', 'apps/api/**/*.ts', 'scripts/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.node,

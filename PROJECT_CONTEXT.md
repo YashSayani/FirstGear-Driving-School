@@ -99,40 +99,29 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 6. Database Implementation Status
 
-- **Status:** `Phase 1 & Phase 2 Schema, Migrations & Seed Verified on Live PostgreSQL 18.6`
+- **Status:** `Phase 1, 2 & 3 Schema, Migrations, Seed & Exclusion Constraints Verified on Live PostgreSQL 18.6`
 - **Local environment:** Single database `firstgear` on `localhost:5432` connected via git-ignored `.env`.
-- **Tables live in PostgreSQL (20):** `audit_logs`, `branches`, `course_entitlements`, `courses`, `documents`, `enquiries`, `enquiry_followups`, `enrolments`, `entitlement_ledger`, `instructors`, `learners`, `password_reset_tokens`, `permissions`, `role_permissions`, `roles`, `school_settings`, `sessions`, `user_branch_memberships`, `user_roles`, `users`.
-- **Migrations applied (`apps/api/drizzle/`):**
-  - `0000_bouncy_yellowjacket.sql` & `0001_audit_immutability_and_checks.sql` (Phase 1 + `audit_logs` immutability trigger)
-  - `0002_charming_charles_xavier.sql` & `0003_phase2_constraints_and_ledger_immutability.sql` (Phase 2 + `CHECK` constraints + `entitlement_ledger` immutability trigger)
-- **Seed verified idempotent (`npm run db:seed` run twice):** `branches=1`, `roles=5`, `permissions=35`, `role_permissions=71`, `courses=4` (Two-Wheeler ₹3,500, Car Learner ₹7,500, Car + Licence ₹10,500, Refresher ₹700), `course_entitlements=10`, `school_settings=8` (`PENDING_POLICY`).
-- **Live DB constraint checks verified (rolled-back transactions):** `audit_logs` & `entitlement_ledger` `UPDATE`/`DELETE` blocked; zero-delta ledger entry, negative course price, invalid document MIME, and invalid statuses rejected.
+- **Tables live in PostgreSQL (25):** Phases 1–2 (20) + Phase 3 (`vehicles`, `instructor_availability`, `instructor_leaves`, `lessons`, `lesson_events`).
+- **Migrations applied (`apps/api/drizzle/`):** `0000`–`0001` (Phase 1), `0002`–`0003` (Phase 2), `0004_young_ezekiel_stane.sql` & `0005_scheduling_exclusion_constraints.sql` (Phase 3: `btree_gist` + half-open `[)` `EXCLUDE USING gist` overlap constraints on `instructor_id`, `vehicle_id`, and `learner_id`, plus `CHECK` constraints and `lesson_events` immutability trigger).
+- **Live concurrency proof passed:** Simultaneous overlapping inserts -> `concurrentWins=1`, loser rejected with PostgreSQL `23P01`; back-to-back lessons succeeded; rebooking after cancel succeeded.
 
 ---
 
 ## 7. API Implementation Status
 
-- **Status:** `Phase 1 & Phase 2 Endpoints Implemented`
-- **Implemented endpoints (`/api/v1`):**
-  - Phase 1: `GET /health`, `/auth/{login,me,logout,forgot-password,reset-password,change-password}`, `GET /branches`, `/users` (+ `/:userId`, `/:userId/status`), `GET /audit-logs`.
-  - Phase 2:
-    - `/courses` (`GET`, `POST`, `PATCH /:courseId`)
-    - `/instructors` (`GET`, `POST`, `PATCH /:instructorId`)
-    - `/enquiries` (`GET`, `GET /duplicates`, `POST`, `PATCH /:enquiryId`, `POST /:enquiryId/followups`, `POST /:enquiryId/convert`)
-    - `/learners` (`GET`, `GET /:learnerId`, `POST`, `PATCH /:learnerId`, `POST /:learnerId/enrolments`, `POST /:learnerId/enrolments/:enrolmentId/accept-form`)
-    - Documents (`POST /learners/:learnerId/documents`, `GET /documents/:documentId/download`, `PATCH /documents/:documentId/review`)
-- **Pending:** Phase 3+ endpoints (availability, leaves, lesson scheduling/booking/rescheduling/cancellation, conflict prevention, attendance, progress, fleet, finance, notifications, reports).
+- **Status:** `Phase 1, 2 & 3 Endpoints Implemented`
+- **Phase 3 endpoints added (`/api/v1`):**
+  - `/vehicles` (`GET`, `POST`, `PATCH /:vehicleId/status` returning affected future bookings)
+  - `/instructors/:instructorId/availability` (`GET`, `PUT`), `/instructors/:instructorId/leaves` (`POST` returning affected future bookings)
+  - `/lessons` (`GET` role-scoped, `POST` transactional `BR-01` + `23P01`→`409 SLOT_CONFLICT`, `POST /:id/reschedule`, `POST /:id/cancel` enforcing `BR-03` 3-hour IST rule, `POST /:id/complete` enforcing idempotent single-use ledger consumption)
 
 ---
 
 ## 8. UI/UX Implementation Status
 
-- **Status:** `Phase 1 & Phase 2 Pages Implemented`
-- **Implemented (`apps/web`):**
-  - `AppShell` (`design.md` tokens, responsive sidebar + mobile bottom nav), `StatusBadge` (icon + text).
-  - Phase 1: `LoginPage`, `ForgotPasswordPage`, `ResetPasswordPage`, `DashboardPage`, `StaffPage`, `AuditLogPage`, `ForbiddenPage`, `NotFoundPage`.
-  - Phase 2: `EnquiriesPage` (live duplicate-phone warning + zero-rekey conversion modal), `LearnersPage`, `LearnerDetailPage` (enrolments with ledger-derived balances, document upload/verify/reject/download), `CoursesPage` (INR Indian digit grouping), `InstructorsPage`.
-- **Prototype verification note:** Figma Make prototype files referenced in `design.md` §11 remain absent.
+- **Status:** `Figma Make Design System Verified & Ported to apps/web (Phases 1–3)`
+- **Verified source:** `FirstGear_figma/src/index.css` and `FirstGear_figma/src/App.tsx` (exact `--color-rail: #102c2e`, amber geometric `FG` SVG mark, `RoadArt` SVG, Inter `400–800`, split-screen auth, collapsible dark rail sidebar with grouped `OPERATIONS` / `MANAGEMENT` sections, amber active icons, sticky breadcrumb topbar & avatar dropdown, pill badges with icon+text, soft table headers `#f5f8f6`, `favicon.png`).
+- **Real data only:** Figma prototype's synthetic demo buttons and mock datasets were intentionally **not** copied into production screens; all UI views remain wired to live PostgreSQL/Express APIs with real auth/CSRF/RBAC.
 
 ---
 
@@ -294,18 +283,18 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 16. Latest Completed Task
 
-- **Task ID:** `TASK-006` (2026-12-26)
-- **Summary:** Implemented Phase 2 — Core Records (`courses`, `instructors`, `enquiries` with duplicate warnings & zero-rekey conversion, `learners`, immutable `enrolments` snapshots, append-only `entitlement_ledger`, and secure private `documents` upload/download/review), applied migrations `0002` & `0003` live, seeded 4 PRD courses, and passed `typecheck`, `lint`, `test` (34/34), and `build`.
+- **Task ID:** `TASK-010` (2026-12-26)
+- **Summary:** Reviewed `FirstGear_figma/` export, updated `design.md` with verified tokens, and ported the exact Figma Make design system into `apps/web` (dark `#102C2E` collapsible rail sidebar, amber SVG logo mark, `RoadArt` SVG, split-screen Login/Forgot/Reset pages with password show/hide toggle, sticky breadcrumb topbar + avatar menu, hero Dashboard banner, tinted icon+text pill badges, favicon) while preserving all real backend/auth/CSRF/RBAC wiring.
 
 ---
 
 ## 17. Current Development Status
 
-**`Phase 2 Core Records Implemented & Migrated on PostgreSQL 18.6 — Phase 1 pushed to GitHub (main @ 7218912); Phase 2 ready for push`**
+**`Phase 3 Scheduling Engine Complete & Verified Live — Dev Servers Running (localhost:5173 & :4000); Phases 1–2 on GitHub (566eea4), Phase 3 local ready for push`**
 
 ---
 
 ## 18. Recommended Next Task
 
-1. Review and push Phase 2 to GitHub (`https://github.com/YashSayani/FirstGear-Driving-School`), verifying `.env` and `uploads/` remain excluded.
-2. Confirm scheduling policy rules (`design.md` §10: upcoming booking entitlement reservation, late reschedule vs. cancel, school-initiated changes, IST cutoff boundary) before building **Phase 3 — Scheduling Engine** (vehicles availability, instructor availability/leaves, slot generation, PostgreSQL exclusion constraints preventing double-booking, 3-hour cancellation rule, and ledger consumption).
+1. Push Phase 3 to GitHub (`https://github.com/YashSayani/FirstGear-Driving-School`) after secret check.
+2. Begin **Phase 4 — Lesson Operations** (attendance, topics practised, skill assessments, cross-instructor progress history, learner progress summary).

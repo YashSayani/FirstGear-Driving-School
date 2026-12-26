@@ -56,6 +56,18 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
 
     // Map PostgreSQL constraint violations safely without leaking SQL/table details
     const pgCode = getPgErrorCode(err);
+    if (pgCode === '23P01') {
+      res.status(409).json({
+        error: {
+          code: ERROR_CODES.SLOT_CONFLICT,
+          message:
+            'This time slot conflicts with an existing booking for the instructor, vehicle, or learner.',
+          requestId,
+        },
+      } satisfies ApiErrorResponse);
+      return;
+    }
+
     if (pgCode === '23505') {
       res.status(409).json({
         error: {

@@ -12,8 +12,10 @@ import { LearnerDetailPage } from './pages/LearnerDetailPage';
 import { LearnersPage } from './pages/LearnersPage';
 import { LoginPage } from './pages/LoginPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { SchedulePage } from './pages/SchedulePage';
 import { StaffPage } from './pages/StaffPage';
 import { NotFoundPage } from './pages/StatusPages';
+import { VehiclesPage } from './pages/VehiclesPage';
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { session, isLoading } = useAuth();
@@ -57,6 +59,8 @@ export function App() {
             <Route path="/enquiries" element={<EnquiriesPage />} />
             <Route path="/learners" element={<LearnersPage />} />
             <Route path="/learners/:learnerId" element={<LearnerDetailPage />} />
+            <Route path="/schedule" element={<SchedulePage />} />
+            <Route path="/vehicles" element={<VehiclesPage />} />
             <Route path="/courses" element={<CoursesPage />} />
             <Route path="/instructors" element={<InstructorsPage />} />
             <Route path="/staff" element={<StaffPage />} />

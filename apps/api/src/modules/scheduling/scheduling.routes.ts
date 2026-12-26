@@ -1,0 +1,930 @@
+import { Router, type RequestHandler } from 'express';
+import { and, asc, count, desc, eq, gt, gte, inArray, lt, lte } from 'drizzle-orm';
+import {
+  ACTIVE_BLOCKING_LESSON_STATUSES,
+  cancelLessonSchema,
+  completeLessonSchema,
+  createLeaveSchema,
+  createLessonSchema,
+  ERROR_CODES,
+  listLessonsQuerySchema,
+  PERMISSIONS,
+  rescheduleLessonSchema,
+  ROLES,
+  setAvailabilitySchema,
+  UNAVAILABLE_VEHICLE_STATUSES,
+  uuidSchema,
+  type EntitlementType,
+  type LessonDTO,
+  type LessonStatus,
+  type PermissionCode,
+  type VehicleCategory,
+  type VehicleStatus,
+} from '@firstgear/shared';
+import type { DbClient, DbExecutor } from '../../db/index.js';
+import {
+  enrolments,
+  entitlementLedger,
+  instructorAvailability,
+  instructorLeaves,
+  instructors,
+  learners,
+  lessonEvents,
+  lessons,
+  users,
+  vehicles,
+} from '../../db/schema/index.js';
+import { AppError, conflictError, forbiddenError, notFoundError } from '../../lib/errors.js';
+import { parseBody, parseParam, parseQuery } from '../../middleware/validate.js';
+import type { AuditService } from '../audit/audit.service.js';
+import {
+  DEFAULT_CANCELLATION_THRESHOLD_HOURS,
+  DEFAULT_SCHOOL_TIMEZONE,
+  isLateCancellation,
+  isWithinOperatingHours,
+  matchesAvailabilityRules,
+} from './scheduling.rules.js';
+
+async function getRemainingEntitlement(
+  executor: DbExecutor,
+  enrolmentId: string,
+  entitlementType: string,
+): Promise<number> {
+  const rows = await executor
+    .select({ delta: entitlementLedger.delta })
+    .from(entitlementLedger)
+    .where(
+      and(
+        eq(entitlementLedger.enrolmentId, enrolmentId),
+        eq(entitlementLedger.entitlementType, entitlementType),
+      ),
+    );
+  return rows.reduce((sum, r) => sum + r.delta, 0);
+}
+
+async function consumeLessonEntitlementOnce(
+  tx: DbExecutor,
+  input: {
+    branchId: string;
+    enrolmentId: string;
+    entitlementType: string;
+    lessonId: string;
+    reason: 'LESSON_COMPLETED' | 'LATE_CANCELLATION';
+    actorUserId: string;
+  },
+): Promise<boolean> {
+  // Unique idempotency_key guarantees a lesson can NEVER consume more than once (BR-04, FR-LESSON-08)
+  const inserted = await tx
+    .insert(entitlementLedger)
+    .values({
+      branchId: input.branchId,
+      enrolmentId: input.enrolmentId,
+      entitlementType: input.entitlementType,
+      delta: -1,
+      reason: input.reason,
+      referenceType: 'lesson',
+      referenceId: input.lessonId,
+      idempotencyKey: `lesson:${input.lessonId}:consume`,
+      actorUserId: input.actorUserId,
+    })
+    .onConflictDoNothing({ target: entitlementLedger.idempotencyKey })
+    .returning({ id: entitlementLedger.id });
+
+  return inserted.length > 0;
+}
+
+async function validateBookingEligibility(
+  tx: DbExecutor,
+  input: {
+    branchIds: string[];
+    enrolmentId: string;
+    instructorId: string;
+    vehicleId: string;
+    entitlementType: EntitlementType;
+    startsAt: Date;
+    skipEntitlementCheck?: boolean;
+  },
+) {
+  const [enrolment] = await tx
+    .select()
+    .from(enrolments)
+    .where(and(eq(enrolments.id, input.enrolmentId), inArray(enrolments.branchId, input.branchIds)))
+    .limit(1);
+  if (!enrolment || enrolment.status !== 'ACTIVE') {
+    throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Enrolment is not active.');
+  }
+
+  const [learner] = await tx
+    .select()
+    .from(learners)
+    .where(eq(learners.id, enrolment.learnerId))
+    .limit(1);
+  if (!learner || !learner.isActive) {
+    throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Learner is not active.');
+  }
+
+  if (!input.skipEntitlementCheck) {
+    const remaining = await getRemainingEntitlement(tx, enrolment.id, input.entitlementType);
+    if (remaining <= 0) {
+      throw conflictError(
+        ERROR_CODES.INSUFFICIENT_ENTITLEMENT,
+        `No remaining ${input.entitlementType.toLowerCase()} sessions on this enrolment.`,
+      );
+    }
+  }
+
+  const durationMs = enrolment.lessonDurationMinutesSnapshot * 60 * 1000;
+  const endsAt = new Date(input.startsAt.getTime() + durationMs);
+
+  // School operating hours in IST (FR-BOOK-01)
+  if (!isWithinOperatingHours(input.startsAt, endsAt, '06:00', '20:00', DEFAULT_SCHOOL_TIMEZONE)) {
+    throw new AppError(
+      400,
+      ERROR_CODES.OUTSIDE_OPERATING_HOURS,
+      'Lessons must start and end between 6:00 AM and 8:00 PM IST on the same day.',
+    );
+  }
+
+  const [instructor] = await tx
+    .select()
+    .from(instructors)
+    .where(
+      and(eq(instructors.id, input.instructorId), eq(instructors.branchId, enrolment.branchId)),
+    )
+    .limit(1);
+  if (!instructor || !instructor.isActive || instructor.employmentStatus !== 'ACTIVE') {
+    throw conflictError(ERROR_CODES.INSTRUCTOR_UNAVAILABLE, 'Selected instructor is unavailable.');
+  }
+
+  const requiredCategory = enrolment.vehicleCategorySnapshot as VehicleCategory;
+  if (!instructor.vehicleCategories.includes(requiredCategory)) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      `Selected instructor is not qualified to teach ${requiredCategory === 'TWO_WHEELER' ? 'Two-Wheeler' : 'Car'} lessons.`,
+    );
+  }
+
+  const rules = await tx
+    .select()
+    .from(instructorAvailability)
+    .where(eq(instructorAvailability.instructorId, instructor.id));
+  if (!matchesAvailabilityRules(input.startsAt, endsAt, rules, DEFAULT_SCHOOL_TIMEZONE)) {
+    throw conflictError(
+      ERROR_CODES.INSTRUCTOR_UNAVAILABLE,
+      'Requested slot is outside the instructor’s weekly availability.',
+    );
+  }
+
+  // Check instructor leave overlap
+  const [overlappingLeave] = await tx
+    .select({ id: instructorLeaves.id })
+    .from(instructorLeaves)
+    .where(
+      and(
+        eq(instructorLeaves.instructorId, instructor.id),
+        eq(instructorLeaves.status, 'ACTIVE'),
+        lt(instructorLeaves.startsAt, endsAt),
+        gt(instructorLeaves.endsAt, input.startsAt),
+      ),
+    )
+    .limit(1);
+  if (overlappingLeave) {
+    throw conflictError(
+      ERROR_CODES.INSTRUCTOR_UNAVAILABLE,
+      'Selected instructor has reported leave/unavailability during this time.',
+    );
+  }
+
+  const [vehicle] = await tx
+    .select()
+    .from(vehicles)
+    .where(and(eq(vehicles.id, input.vehicleId), eq(vehicles.branchId, enrolment.branchId)))
+    .limit(1);
+  if (
+    !vehicle ||
+    !vehicle.isActive ||
+    UNAVAILABLE_VEHICLE_STATUSES.includes(vehicle.status as VehicleStatus)
+  ) {
+    throw conflictError(
+      ERROR_CODES.VEHICLE_UNAVAILABLE,
+      'Selected vehicle is marked unavailable (Maintenance, Breakdown, or Inactive).',
+    );
+  }
+  if (vehicle.vehicleCategory !== requiredCategory) {
+    throw new AppError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      'Selected vehicle category does not match the learner’s enrolled course.',
+    );
+  }
+
+  return { enrolment, learner, instructor, vehicle, endsAt };
+}
+
+export function createSchedulingRouter(
+  db: DbClient,
+  auditService: AuditService,
+  requireAuth: RequestHandler,
+  requireCsrf: RequestHandler,
+  requirePermission: (permission: PermissionCode) => RequestHandler,
+) {
+  const router = Router();
+
+  // ---------------- Instructor Availability & Leaves ----------------
+  router.get(
+    '/instructors/:instructorId/availability',
+    requireAuth,
+    requirePermission(PERMISSIONS.INSTRUCTOR_READ),
+    async (req, res, next) => {
+      try {
+        const instructorId = parseParam(uuidSchema, req.params.instructorId, 'instructorId');
+        const [inst] = await db
+          .select({ id: instructors.id })
+          .from(instructors)
+          .where(
+            and(
+              eq(instructors.id, instructorId),
+              inArray(instructors.branchId, req.auth!.branchIds),
+            ),
+          )
+          .limit(1);
+        if (!inst) throw notFoundError('Instructor not found.');
+
+        const rows = await db
+          .select()
+          .from(instructorAvailability)
+          .where(eq(instructorAvailability.instructorId, instructorId))
+          .orderBy(asc(instructorAvailability.dayOfWeek), asc(instructorAvailability.startTime));
+        res.status(200).json({ data: rows });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.put(
+    '/instructors/:instructorId/availability',
+    requireAuth,
+    requireCsrf,
+    requirePermission(PERMISSIONS.AVAILABILITY_MANAGE),
+    async (req, res, next) => {
+      try {
+        const instructorId = parseParam(uuidSchema, req.params.instructorId, 'instructorId');
+        const input = parseBody(setAvailabilitySchema, req);
+
+        const [inst] = await db
+          .select()
+          .from(instructors)
+          .where(
+            and(
+              eq(instructors.id, instructorId),
+              inArray(instructors.branchId, req.auth!.branchIds),
+            ),
+          )
+          .limit(1);
+        if (!inst) throw notFoundError('Instructor not found.');
+
+        // Non-admins may only update their own availability
+        if (!req.auth!.roles.includes(ROLES.ADMIN) && inst.userId !== req.auth!.userId) {
+          throw forbiddenError(ERROR_CODES.FORBIDDEN, 'You can only update your own availability.');
+        }
+
+        const saved = await db.transaction(async (tx) => {
+          await tx
+            .delete(instructorAvailability)
+            .where(eq(instructorAvailability.instructorId, instructorId));
+          if (input.rules.length === 0) return [];
+          return tx
+            .insert(instructorAvailability)
+            .values(
+              input.rules.map((r) => ({
+                instructorId,
+                dayOfWeek: r.dayOfWeek,
+                startTime: r.startTime,
+                endTime: r.endTime,
+                isActive: true,
+              })),
+            )
+            .returning();
+        });
+
+        res.status(200).json({ data: saved });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/instructors/:instructorId/leaves',
+    requireAuth,
+    requireCsrf,
+    requirePermission(PERMISSIONS.AVAILABILITY_MANAGE),
+    async (req, res, next) => {
+      try {
+        const instructorId = parseParam(uuidSchema, req.params.instructorId, 'instructorId');
+        const input = parseBody(createLeaveSchema, req);
+
+        const [inst] = await db
+          .select()
+          .from(instructors)
+          .where(
+            and(
+              eq(instructors.id, instructorId),
+              inArray(instructors.branchId, req.auth!.branchIds),
+            ),
+          )
+          .limit(1);
+        if (!inst) throw notFoundError('Instructor not found.');
+        if (!req.auth!.roles.includes(ROLES.ADMIN) && inst.userId !== req.auth!.userId) {
+          throw forbiddenError(ERROR_CODES.FORBIDDEN, 'You can only report your own leave.');
+        }
+
+        const startsAt = new Date(input.startsAt);
+        const endsAt = new Date(input.endsAt);
+
+        const result = await db.transaction(async (tx) => {
+          const [leave] = await tx
+            .insert(instructorLeaves)
+            .values({
+              branchId: inst.branchId,
+              instructorId,
+              startsAt,
+              endsAt,
+              reason: input.reason ?? null,
+              status: 'ACTIVE',
+              createdByUserId: req.auth!.userId,
+            })
+            .returning();
+
+          const affectedBookings = await tx
+            .select({
+              id: lessons.id,
+              startsAt: lessons.startsAt,
+              endsAt: lessons.endsAt,
+              learnerName: learners.fullName,
+              status: lessons.status,
+            })
+            .from(lessons)
+            .innerJoin(learners, eq(lessons.learnerId, learners.id))
+            .where(
+              and(
+                eq(lessons.instructorId, instructorId),
+                inArray(lessons.status, [...ACTIVE_BLOCKING_LESSON_STATUSES]),
+                lt(lessons.startsAt, endsAt),
+                gt(lessons.endsAt, startsAt),
+              ),
+            )
+            .orderBy(asc(lessons.startsAt));
+
+          await auditService.record(
+            {
+              branchId: inst.branchId,
+              actorUserId: req.auth!.userId,
+              action: 'instructor.leave_recorded',
+              targetType: 'instructor_leave',
+              targetId: leave!.id,
+              outcome: 'SUCCESS',
+              requestId: req.requestId,
+              afterSummary: {
+                instructorId,
+                affectedBookingsCount: affectedBookings.length,
+              },
+            },
+            tx,
+          );
+
+          return {
+            leave: {
+              ...leave!,
+              startsAt: leave!.startsAt.toISOString(),
+              endsAt: leave!.endsAt.toISOString(),
+              createdAt: leave!.createdAt.toISOString(),
+            },
+            affectedBookings: affectedBookings.map((b) => ({
+              ...b,
+              startsAt: b.startsAt.toISOString(),
+              endsAt: b.endsAt.toISOString(),
+            })),
+          };
+        });
+
+        res.status(201).json({ data: result });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  // ---------------- Lessons ----------------
+  router.get(
+    '/lessons',
+    requireAuth,
+    requirePermission(PERMISSIONS.LESSON_READ),
+    async (req, res, next) => {
+      try {
+        const query = parseQuery(listLessonsQuerySchema, req);
+        const branchIds = req.auth!.branchIds;
+        if (branchIds.length === 0) {
+          res.status(200).json({
+            data: [],
+            pagination: { page: query.page, pageSize: query.pageSize, total: 0, totalPages: 1 },
+          });
+          return;
+        }
+
+        const conditions = [inArray(lessons.branchId, branchIds)];
+
+        // Enforce instructor object-level scope (RBAC_MATRIX.md §4)
+        const isStaffManager =
+          req.auth!.roles.includes(ROLES.ADMIN) || req.auth!.roles.includes(ROLES.RECEPTIONIST);
+        if (!isStaffManager && req.auth!.roles.includes(ROLES.INSTRUCTOR)) {
+          const [ownInst] = await db
+            .select({ id: instructors.id })
+            .from(instructors)
+            .where(eq(instructors.userId, req.auth!.userId))
+            .limit(1);
+          if (!ownInst) {
+            res.status(200).json({
+              data: [],
+              pagination: { page: query.page, pageSize: query.pageSize, total: 0, totalPages: 1 },
+            });
+            return;
+          }
+          conditions.push(eq(lessons.instructorId, ownInst.id));
+        } else if (query.instructorId) {
+          conditions.push(eq(lessons.instructorId, query.instructorId));
+        }
+
+        if (query.status) conditions.push(eq(lessons.status, query.status));
+        if (query.learnerId) conditions.push(eq(lessons.learnerId, query.learnerId));
+        if (query.date) {
+          const dayStart = new Date(`${query.date}T00:00:00+05:30`);
+          const dayEnd = new Date(`${query.date}T23:59:59.999+05:30`);
+          conditions.push(gte(lessons.startsAt, dayStart), lte(lessons.startsAt, dayEnd));
+        }
+
+        const whereClause = and(...conditions);
+        const offset = (query.page - 1) * query.pageSize;
+
+        const [totalRow] = await db.select({ total: count() }).from(lessons).where(whereClause);
+        const rows = await db
+          .select({
+            id: lessons.id,
+            branchId: lessons.branchId,
+            enrolmentId: lessons.enrolmentId,
+            learnerId: lessons.learnerId,
+            learnerName: learners.fullName,
+            learnerCode: learners.learnerCode,
+            instructorId: lessons.instructorId,
+            instructorName: users.fullName,
+            vehicleId: lessons.vehicleId,
+            vehicleRegistration: vehicles.registrationNumber,
+            vehicleCategory: vehicles.vehicleCategory,
+            entitlementType: lessons.entitlementType,
+            startsAt: lessons.startsAt,
+            endsAt: lessons.endsAt,
+            status: lessons.status,
+            pickupAddress: lessons.pickupAddress,
+            notes: lessons.notes,
+            cancellationReason: lessons.cancellationReason,
+            cancelledAt: lessons.cancelledAt,
+            sessionConsumed: lessons.sessionConsumed,
+            createdAt: lessons.createdAt,
+            updatedAt: lessons.updatedAt,
+          })
+          .from(lessons)
+          .innerJoin(learners, eq(lessons.learnerId, learners.id))
+          .innerJoin(instructors, eq(lessons.instructorId, instructors.id))
+          .innerJoin(users, eq(instructors.userId, users.id))
+          .innerJoin(vehicles, eq(lessons.vehicleId, vehicles.id))
+          .where(whereClause)
+          .orderBy(desc(lessons.startsAt))
+          .limit(query.pageSize)
+          .offset(offset);
+
+        const data: LessonDTO[] = rows.map((r) => ({
+          id: r.id,
+          branchId: r.branchId,
+          enrolmentId: r.enrolmentId,
+          learnerId: r.learnerId,
+          learnerName: r.learnerName,
+          learnerCode: r.learnerCode,
+          instructorId: r.instructorId,
+          instructorName: r.instructorName,
+          vehicleId: r.vehicleId,
+          vehicleRegistration: r.vehicleRegistration,
+          vehicleCategory: r.vehicleCategory as VehicleCategory,
+          entitlementType: r.entitlementType as EntitlementType,
+          startsAt: r.startsAt.toISOString(),
+          endsAt: r.endsAt.toISOString(),
+          status: r.status as LessonStatus,
+          pickupAddress: r.pickupAddress,
+          notes: r.notes,
+          cancellationReason: r.cancellationReason,
+          cancelledAt: r.cancelledAt ? r.cancelledAt.toISOString() : null,
+          sessionConsumed: r.sessionConsumed,
+          createdAt: r.createdAt.toISOString(),
+          updatedAt: r.updatedAt.toISOString(),
+        }));
+
+        const total = Number(totalRow?.total ?? 0);
+        res.status(200).json({
+          data,
+          pagination: {
+            page: query.page,
+            pageSize: query.pageSize,
+            total,
+            totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+          },
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/lessons',
+    requireAuth,
+    requireCsrf,
+    requirePermission(PERMISSIONS.LESSON_SCHEDULE),
+    async (req, res, next) => {
+      try {
+        const input = parseBody(createLessonSchema, req);
+        const startsAt = new Date(input.startsAt);
+
+        const created = await db.transaction(async (tx) => {
+          const { enrolment, learner, instructor, vehicle, endsAt } =
+            await validateBookingEligibility(tx, {
+              branchIds: req.auth!.branchIds,
+              enrolmentId: input.enrolmentId,
+              instructorId: input.instructorId,
+              vehicleId: input.vehicleId,
+              entitlementType: input.entitlementType,
+              startsAt,
+            });
+
+          // Atomic INSERT — PostgreSQL EXCLUDE USING gist enforces zero overlap under concurrency (23P01 -> 409)
+          const [lesson] = await tx
+            .insert(lessons)
+            .values({
+              branchId: enrolment.branchId,
+              enrolmentId: enrolment.id,
+              learnerId: learner.id,
+              instructorId: instructor.id,
+              vehicleId: vehicle.id,
+              entitlementType: input.entitlementType,
+              startsAt,
+              endsAt,
+              status: 'SCHEDULED',
+              pickupAddress: input.pickupAddress ?? learner.pickupAddress ?? null,
+              notes: input.notes ?? null,
+              sessionConsumed: false,
+              createdByUserId: req.auth!.userId,
+            })
+            .returning();
+
+          await tx.insert(lessonEvents).values({
+            lessonId: lesson!.id,
+            action: 'BOOKED',
+            actorUserId: req.auth!.userId,
+          });
+
+          await auditService.record(
+            {
+              branchId: enrolment.branchId,
+              actorUserId: req.auth!.userId,
+              action: 'lesson.booked',
+              targetType: 'lesson',
+              targetId: lesson!.id,
+              outcome: 'SUCCESS',
+              requestId: req.requestId,
+              afterSummary: {
+                learnerId: learner.id,
+                instructorId: instructor.id,
+                vehicleId: vehicle.id,
+                startsAt: startsAt.toISOString(),
+                endsAt: endsAt.toISOString(),
+              },
+            },
+            tx,
+          );
+
+          return lesson!;
+        });
+
+        res.status(201).json({
+          data: {
+            ...created,
+            startsAt: created.startsAt.toISOString(),
+            endsAt: created.endsAt.toISOString(),
+            cancelledAt: null,
+            createdAt: created.createdAt.toISOString(),
+            updatedAt: created.updatedAt.toISOString(),
+          },
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/lessons/:lessonId/reschedule',
+    requireAuth,
+    requireCsrf,
+    requirePermission(PERMISSIONS.LESSON_RESCHEDULE),
+    async (req, res, next) => {
+      try {
+        const lessonId = parseParam(uuidSchema, req.params.lessonId, 'lessonId');
+        const input = parseBody(rescheduleLessonSchema, req);
+        const newStartsAt = new Date(input.startsAt);
+
+        const updated = await db.transaction(async (tx) => {
+          const [existing] = await tx
+            .select()
+            .from(lessons)
+            .where(and(eq(lessons.id, lessonId), inArray(lessons.branchId, req.auth!.branchIds)))
+            .limit(1);
+          if (!existing) throw notFoundError('Lesson not found.');
+          if (!ACTIVE_BLOCKING_LESSON_STATUSES.includes(existing.status as LessonStatus)) {
+            throw conflictError(
+              ERROR_CODES.INVALID_STATE_TRANSITION,
+              'Only active scheduled lessons can be rescheduled.',
+            );
+          }
+
+          const targetInstructorId = input.instructorId ?? existing.instructorId;
+          const targetVehicleId = input.vehicleId ?? existing.vehicleId;
+
+          const { endsAt } = await validateBookingEligibility(tx, {
+            branchIds: req.auth!.branchIds,
+            enrolmentId: existing.enrolmentId,
+            instructorId: targetInstructorId,
+            vehicleId: targetVehicleId,
+            entitlementType: existing.entitlementType as EntitlementType,
+            startsAt: newStartsAt,
+            skipEntitlementCheck: true,
+          });
+
+          const [row] = await tx
+            .update(lessons)
+            .set({
+              startsAt: newStartsAt,
+              endsAt,
+              instructorId: targetInstructorId,
+              vehicleId: targetVehicleId,
+              updatedAt: new Date(),
+            })
+            .where(eq(lessons.id, lessonId))
+            .returning();
+
+          await tx.insert(lessonEvents).values({
+            lessonId,
+            action: 'RESCHEDULED',
+            previousStartsAt: existing.startsAt,
+            previousEndsAt: existing.endsAt,
+            previousInstructorId: existing.instructorId,
+            previousVehicleId: existing.vehicleId,
+            actorUserId: req.auth!.userId,
+            reason: input.reason,
+          });
+
+          await auditService.record(
+            {
+              branchId: existing.branchId,
+              actorUserId: req.auth!.userId,
+              action: 'lesson.rescheduled',
+              targetType: 'lesson',
+              targetId: lessonId,
+              outcome: 'SUCCESS',
+              requestId: req.requestId,
+              beforeSummary: {
+                startsAt: existing.startsAt.toISOString(),
+                instructorId: existing.instructorId,
+                vehicleId: existing.vehicleId,
+              },
+              afterSummary: {
+                startsAt: newStartsAt.toISOString(),
+                instructorId: targetInstructorId,
+                vehicleId: targetVehicleId,
+                reason: input.reason,
+              },
+            },
+            tx,
+          );
+
+          return row!;
+        });
+
+        res.status(200).json({ data: updated });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  // Cancel lesson with BR-03 3-hour rule
+  router.post(
+    '/lessons/:lessonId/cancel',
+    requireAuth,
+    requireCsrf,
+    requirePermission(PERMISSIONS.LESSON_CANCEL),
+    async (req, res, next) => {
+      try {
+        const lessonId = parseParam(uuidSchema, req.params.lessonId, 'lessonId');
+        const input = parseBody(cancelLessonSchema, req);
+
+        if (input.waiveLateConsumption && !req.auth!.roles.includes(ROLES.ADMIN)) {
+          throw forbiddenError(
+            ERROR_CODES.FORBIDDEN,
+            'Only an Admin can waive late cancellation session consumption.',
+          );
+        }
+
+        const result = await db.transaction(async (tx) => {
+          const [existing] = await tx
+            .select()
+            .from(lessons)
+            .where(and(eq(lessons.id, lessonId), inArray(lessons.branchId, req.auth!.branchIds)))
+            .limit(1);
+          if (!existing) throw notFoundError('Lesson not found.');
+          if (!ACTIVE_BLOCKING_LESSON_STATUSES.includes(existing.status as LessonStatus)) {
+            throw conflictError(
+              ERROR_CODES.INVALID_STATE_TRANSITION,
+              'This lesson cannot be cancelled in its current state.',
+            );
+          }
+
+          const now = new Date();
+          const late = isLateCancellation(
+            existing.startsAt,
+            now,
+            DEFAULT_CANCELLATION_THRESHOLD_HOURS,
+          );
+          const shouldConsume = late && !input.waiveLateConsumption;
+
+          let consumed = false;
+          if (shouldConsume) {
+            consumed = await consumeLessonEntitlementOnce(tx, {
+              branchId: existing.branchId,
+              enrolmentId: existing.enrolmentId,
+              entitlementType: existing.entitlementType,
+              lessonId,
+              reason: 'LATE_CANCELLATION',
+              actorUserId: req.auth!.userId,
+            });
+          }
+
+          const [row] = await tx
+            .update(lessons)
+            .set({
+              status: 'CANCELLED',
+              cancellationReason: input.reason,
+              cancelledAt: now,
+              cancelledByUserId: req.auth!.userId,
+              lateCancellationExceptionBy:
+                late && input.waiveLateConsumption ? req.auth!.userId : null,
+              lateCancellationExceptionReason:
+                late && input.waiveLateConsumption ? (input.exceptionReason ?? null) : null,
+              sessionConsumed: existing.sessionConsumed || consumed,
+              updatedAt: now,
+            })
+            .where(eq(lessons.id, lessonId))
+            .returning();
+
+          await tx.insert(lessonEvents).values({
+            lessonId,
+            action: 'CANCELLED',
+            actorUserId: req.auth!.userId,
+            reason: input.reason,
+          });
+
+          await auditService.record(
+            {
+              branchId: existing.branchId,
+              actorUserId: req.auth!.userId,
+              action: 'lesson.cancelled',
+              targetType: 'lesson',
+              targetId: lessonId,
+              outcome: 'SUCCESS',
+              requestId: req.requestId,
+              afterSummary: {
+                late,
+                sessionConsumed: shouldConsume,
+                waivedByAdmin: Boolean(late && input.waiveLateConsumption),
+                reason: input.reason,
+              },
+            },
+            tx,
+          );
+
+          return { lesson: row!, late, sessionConsumed: shouldConsume };
+        });
+
+        res.status(200).json({ data: result });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  // Complete lesson — idempotent single entitlement deduction (BR-04, FR-LESSON-08)
+  router.post(
+    '/lessons/:lessonId/complete',
+    requireAuth,
+    requireCsrf,
+    requirePermission(PERMISSIONS.LESSON_COMPLETE),
+    async (req, res, next) => {
+      try {
+        const lessonId = parseParam(uuidSchema, req.params.lessonId, 'lessonId');
+        const input = parseBody(completeLessonSchema, req);
+
+        const result = await db.transaction(async (tx) => {
+          const [existing] = await tx
+            .select()
+            .from(lessons)
+            .where(and(eq(lessons.id, lessonId), inArray(lessons.branchId, req.auth!.branchIds)))
+            .limit(1);
+          if (!existing) throw notFoundError('Lesson not found.');
+
+          // Instructor can only complete their own assigned lesson
+          if (!req.auth!.roles.includes(ROLES.ADMIN)) {
+            const [inst] = await tx
+              .select({ userId: instructors.userId })
+              .from(instructors)
+              .where(eq(instructors.id, existing.instructorId))
+              .limit(1);
+            if (!inst || inst.userId !== req.auth!.userId) {
+              throw forbiddenError(
+                ERROR_CODES.FORBIDDEN,
+                'You can only complete lessons assigned to you.',
+              );
+            }
+          }
+
+          if (existing.status === 'COMPLETED') {
+            return { lesson: existing, deductedNow: false };
+          }
+          if (!ACTIVE_BLOCKING_LESSON_STATUSES.includes(existing.status as LessonStatus)) {
+            throw conflictError(
+              ERROR_CODES.INVALID_STATE_TRANSITION,
+              'Only active lessons can be marked completed.',
+            );
+          }
+
+          const deductedNow = await consumeLessonEntitlementOnce(tx, {
+            branchId: existing.branchId,
+            enrolmentId: existing.enrolmentId,
+            entitlementType: existing.entitlementType,
+            lessonId,
+            reason: 'LESSON_COMPLETED',
+            actorUserId: req.auth!.userId,
+          });
+
+          const [row] = await tx
+            .update(lessons)
+            .set({
+              status: 'COMPLETED',
+              sessionConsumed: true,
+              ...(input.notes ? { notes: input.notes } : {}),
+              updatedAt: new Date(),
+            })
+            .where(eq(lessons.id, lessonId))
+            .returning();
+
+          await tx.insert(lessonEvents).values({
+            lessonId,
+            action: 'COMPLETED',
+            actorUserId: req.auth!.userId,
+            reason: input.notes ?? null,
+          });
+
+          await auditService.record(
+            {
+              branchId: existing.branchId,
+              actorUserId: req.auth!.userId,
+              action: 'lesson.completed',
+              targetType: 'lesson',
+              targetId: lessonId,
+              outcome: 'SUCCESS',
+              requestId: req.requestId,
+              afterSummary: { deductedNow },
+            },
+            tx,
+          );
+
+          return { lesson: row!, deductedNow };
+        });
+
+        res.status(200).json({ data: result });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  return router;
+}

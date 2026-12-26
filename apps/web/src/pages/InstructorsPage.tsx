@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
+  EMPLOYMENT_STATUSES,
   PERMISSIONS,
   ROLES,
+  type EmploymentStatus,
   type InstructorDTO,
   type InstructorShift,
   type PaginatedResponse,
@@ -34,6 +36,16 @@ export function InstructorsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  // Edit instructor modal state
+  const [editTarget, setEditTarget] = useState<InstructorDTO | null>(null);
+  const [editShift, setEditShift] = useState<InstructorShift>('MORNING');
+  const [editStatus, setEditStatus] = useState<EmploymentStatus>('ACTIVE');
+  const [editCar, setEditCar] = useState(false);
+  const [editScooter, setEditScooter] = useState(false);
+  const [editQualifications, setEditQualifications] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
   const loadData = useCallback(async () => {
     if (!canRead) return;
     setLoading(true);
@@ -62,6 +74,52 @@ export function InstructorsPage() {
   }, [loadData]);
 
   if (!canRead) return <ForbiddenPage />;
+
+  const openEditModal = (inst: InstructorDTO) => {
+    setEditTarget(inst);
+    setEditShift(inst.shift);
+    setEditStatus(inst.employmentStatus);
+    setEditCar(inst.vehicleCategories.includes('CAR'));
+    setEditScooter(inst.vehicleCategories.includes('TWO_WHEELER'));
+    setEditQualifications(inst.qualifications ?? '');
+    setEditError(null);
+  };
+
+  const handleSaveEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    const categories: VehicleCategory[] = [];
+    if (editCar) categories.push('CAR');
+    if (editScooter) categories.push('TWO_WHEELER');
+    if (categories.length === 0) {
+      setEditError('Select at least one vehicle category (Car or Two-Wheeler).');
+      return;
+    }
+
+    setEditBusy(true);
+    setEditError(null);
+    try {
+      await apiRequest(`/instructors/${editTarget.id}`, {
+        method: 'PATCH',
+        body: {
+          shift: editShift,
+          employmentStatus: editStatus,
+          vehicleCategories: categories,
+          qualifications: editQualifications.trim() ? editQualifications.trim() : null,
+          isActive: editStatus !== 'INACTIVE',
+        },
+      });
+      setEditTarget(null);
+      setFeedback(`Updated instructor profile for ${editTarget.fullName}.`);
+      await loadData();
+    } catch (err) {
+      setEditError(
+        err instanceof ApiClientError ? err.message : 'Unable to update instructor profile.',
+      );
+    } finally {
+      setEditBusy(false);
+    }
+  };
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
@@ -156,6 +214,7 @@ export function InstructorsPage() {
                 <th>Shift</th>
                 <th>Authorized Categories</th>
                 <th>Status</th>
+                {canManage && <th>Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -182,10 +241,124 @@ export function InstructorsPage() {
                       label={inst.employmentStatus}
                     />
                   </td>
+                  {canManage && (
+                    <td>
+                      <button
+                        type="button"
+                        className="fg-btn"
+                        onClick={() => openEditModal(inst)}
+                      >
+                        Edit
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {editTarget && (
+        <div
+          className="fg-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-inst-title"
+        >
+          <div className="fg-card fg-modal">
+            <h2 id="edit-inst-title" className="fg-h2" style={{ marginBottom: 4 }}>
+              Edit instructor profile
+            </h2>
+            <p className="fg-small fg-muted" style={{ margin: '0 0 16px' }}>
+              {editTarget.fullName} ({editTarget.email})
+            </p>
+            {editError && (
+              <div className="fg-alert fg-alert-error" role="alert">
+                <AlertCircle size={18} aria-hidden="true" />
+                <span>{editError}</span>
+              </div>
+            )}
+            <form onSubmit={(e) => void handleSaveEdit(e)}>
+              <div className="fg-field">
+                <span className="fg-label">Vehicle categories</span>
+                <div style={{ display: 'flex', gap: 16 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 44 }}>
+                    <input
+                      type="checkbox"
+                      checked={editCar}
+                      onChange={(e) => setEditCar(e.target.checked)}
+                    />
+                    Car (4-Wheeler)
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 44 }}>
+                    <input
+                      type="checkbox"
+                      checked={editScooter}
+                      onChange={(e) => setEditScooter(e.target.checked)}
+                    />
+                    Two-Wheeler
+                  </label>
+                </div>
+              </div>
+              <div className="fg-field">
+                <label className="fg-label" htmlFor="edit-inst-shift">
+                  Shift
+                </label>
+                <select
+                  id="edit-inst-shift"
+                  className="fg-select"
+                  value={editShift}
+                  onChange={(e) => setEditShift(e.target.value as InstructorShift)}
+                >
+                  <option value="MORNING">Morning</option>
+                  <option value="EVENING">Evening</option>
+                  <option value="BOTH">Morning &amp; Evening</option>
+                </select>
+              </div>
+              <div className="fg-field">
+                <label className="fg-label" htmlFor="edit-inst-status">
+                  Employment status
+                </label>
+                <select
+                  id="edit-inst-status"
+                  className="fg-select"
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value as EmploymentStatus)}
+                >
+                  {EMPLOYMENT_STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {s.replace(/_/g, ' ')}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="fg-field">
+                <label className="fg-label" htmlFor="edit-inst-qual">
+                  Qualifications (optional)
+                </label>
+                <input
+                  id="edit-inst-qual"
+                  className="fg-input"
+                  value={editQualifications}
+                  onChange={(e) => setEditQualifications(e.target.value)}
+                />
+              </div>
+              <div className="fg-row-actions" style={{ justifyContent: 'flex-end', marginTop: 16 }}>
+                <button
+                  type="button"
+                  className="fg-btn"
+                  disabled={editBusy}
+                  onClick={() => setEditTarget(null)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="fg-btn fg-btn-primary" disabled={editBusy}>
+                  {editBusy ? 'Saving…' : 'Save changes'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

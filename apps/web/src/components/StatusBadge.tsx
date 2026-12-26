@@ -1,9 +1,10 @@
-import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, Layers, XCircle } from 'lucide-react';
 
-type BadgeTone = 'success' | 'warning' | 'danger' | 'info';
+type BadgeTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
 /**
- * Always renders status with BOTH icon and text (never colour alone — design.md §2).
+ * Always renders status with BOTH icon and text (never colour alone).
+ * Exact Figma Make pill styles ported from FirstGear_figma/src/App.tsx.
  */
 export function StatusBadge({ tone, label }: { tone: BadgeTone; label: string }) {
   const Icon =
@@ -13,11 +14,13 @@ export function StatusBadge({ tone, label }: { tone: BadgeTone; label: string })
         ? AlertTriangle
         : tone === 'danger'
           ? XCircle
-          : Info;
+          : tone === 'neutral'
+            ? Layers
+            : Info;
 
   return (
     <span className={`fg-badge fg-badge-${tone}`}>
-      <Icon size={14} aria-hidden="true" />
+      <Icon size={13} aria-hidden="true" />
       <span>{label}</span>
     </span>
   );

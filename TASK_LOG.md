@@ -196,3 +196,124 @@
   - `zod` `3.24.x` upgrade to v4 still open (`GHSA-mrhx-c7xc-m3w5`).
   - Phase 2 changes are local and not yet pushed to GitHub.
 - **Next recommended task:** Push Phase 2 to GitHub (confirming no secrets/uploads staged), confirm scheduling policy rules (`design.md` §10), and begin **Phase 3 — Scheduling Engine** (vehicles, availability, leaves, exclusion-constrained conflict-safe booking, 3-hour cancellation rule, entitlement consumption).
+
+---
+
+## TASK-007 — Phase 3 Scheduling Engine & Live Concurrency Verification
+- **Date:** 2026-12-26
+- **Task description:** Implement Phase 3 Scheduling Engine end-to-end (vehicles, instructor availability & leaves, conflict-safe lesson booking/rescheduling/cancellation/completion with PostgreSQL `btree_gist` exclusion constraints, 3-hour IST cancellation rule, idempotent single-use entitlement consumption, `lesson_events` history) and prepare local-only mentor demo accounts/data (never committed to Git).
+- **Files created:**
+  - `packages/shared`: `src/phase3.ts`
+  - `apps/api`: `src/db/schema/phase3.ts`, `drizzle/0004_young_ezekiel_stane.sql`, `drizzle/0005_scheduling_exclusion_constraints.sql`, `drizzle/meta/0004_snapshot.json`, `drizzle/meta/0005_snapshot.json`, `src/modules/vehicles/vehicles.routes.ts`, `src/modules/scheduling/{scheduling.rules,scheduling.routes}.ts`, `tests/scheduling.rules.test.ts`
+  - `apps/web`: `src/pages/{VehiclesPage,SchedulePage}.tsx`
+- **Files modified:**
+  - `packages/shared`: `src/{errors,rbac,index}.ts`
+  - `apps/api`: `src/db/schema/index.ts`, `src/middleware/errorHandler.ts`, `src/app.ts`
+  - `apps/web`: `src/components/AppShell.tsx`, `src/App.tsx`, `src/pages/DashboardPage.tsx`
+  - Docs: `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** Applied `0004` & `0005` (**25 tables total**), enabled `btree_gist`, added 3 `EXCLUDE USING gist` half-open `[)` overlap constraints (`lessons_no_instructor_overlap`, `lessons_no_vehicle_overlap`, `lessons_no_learner_overlap`), `CHECK` constraints, and `lesson_events` immutability trigger. Local demo rows inserted outside source control (demo passwords NOT stored in tracked files).
+- **API changes:** Added `/api/v1/vehicles` (+ `/:id/status`), `/api/v1/instructors/:id/{availability,leaves}`, `/api/v1/lessons` (+ `/:id/reschedule`, `/:id/cancel`, `/:id/complete`). Mapped PostgreSQL `23P01` to `409 SLOT_CONFLICT`.
+- **Security considerations:**
+  - Server enforces branch scope and instructor own-lesson scope; only Admins can waive late-cancellation consumption (with mandatory reason); idempotency key `lesson:{id}:consume` prevents duplicate session deduction; local mentor demo passwords are not stored in source control.
+- **Tests executed and actual results:**
+  - `npm run db:migrate` — PASS (exit 0)
+  - `npm run db:seed` — PASS (exit 0)
+  - Live PostgreSQL concurrency test: `concurrentWins=1`, `rejectedCode=23P01`, `backToBackSucceeded=true`, `rebookAfterCancelSucceeded=true` — PASS
+  - `npm run typecheck` — PASS (exit 0)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **38/38 passed**: shared 9, api 27, web 2)
+  - `npm run build` — PASS (exit 0; web bundle `340.57 kB` JS / `7.63 kB` CSS)
+- **Known issues:**
+  - Upcoming-booking session reservation (`design.md` §10) and late-reschedule fee/consumption rule remain awaiting owner confirmation.
+  - Phase 3 is local only (not yet pushed to GitHub).
+- **Next recommended task:** Push Phase 3 to GitHub, then build **Phase 4 — Lesson Operations** (attendance, topics practised, skill assessments, cross-instructor progress continuity).
+
+---
+
+## TASK-008 — Admin Edit Staff Profile & Role Workflow
+- **Date:** 2026-12-26
+- **Task description:** Enable Admins to edit staff profiles (`fullName`, `phone`) and change staff roles (`PATCH /api/v1/users/:userId/role`) directly from `StaffPage`, enforcing privilege-change session revocation, self-lockout protection, and audit logging.
+- **Files created:** None
+- **Files modified:**
+  - `packages/shared/src/schemas.ts` (added `updateStaffRoleSchema`)
+  - `apps/api/src/modules/users/{users.repository,users.service,users.routes}.ts`
+  - `apps/api/tests/authz.service.test.ts` (added 2 role-change security tests)
+  - `apps/web/src/pages/StaffPage.tsx` (added Phone column, Edit button, Edit modal)
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None (reuses existing `users` and `user_roles` tables).
+- **API changes:** Added `PATCH /api/v1/users/:userId/role` (requires `user.manage` + `role.assign` + CSRF).
+- **Security considerations:**
+  - Changing a role immediately revokes all active sessions for that user (`SECURITY.md` §3).
+  - Admins cannot remove their own `ADMIN` role (prevents self-lockout).
+  - Writes `user.role_updated` audit event with before/after roles.
+- **Tests executed and actual results:**
+  - `npm run typecheck` — PASS (exit 0)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **40/40 passed**: shared 9, api 29, web 2)
+  - `npm run build` — PASS (exit 0; web bundle `344.08 kB` JS / `7.63 kB` CSS)
+- **Known issues:** Phase 3 + `TASK-008` changes are local only (not yet pushed to GitHub).
+- **Next recommended task:** Push Phase 3 + `TASK-008` to GitHub, then proceed to **Phase 4 — Lesson Operations**.
+
+---
+
+## TASK-009 — Admin Edit Instructor Categories & Profile UI
+- **Date:** 2026-12-26
+- **Task description:** Add Edit button and modal in `InstructorsPage` so Admins can update an instructor's authorized vehicle categories (`Car (4-Wheeler)` / `Two-Wheeler`), shift, employment status, and qualifications using the existing `PATCH /api/v1/instructors/:instructorId` endpoint.
+- **Files created:** None
+- **Files modified:**
+  - `apps/web/src/pages/InstructorsPage.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None
+- **API changes:** None (reuses `PATCH /api/v1/instructors/:instructorId`, which enforces `instructor.manage`, CSRF, branch scope, and audit logging).
+- **Security considerations:** Server-side `updateInstructorSchema` validates allowed enum values and requires at least 1 vehicle category; non-admins cannot see or invoke the mutation.
+- **Tests executed and actual results:**
+  - `npm run typecheck` — PASS (exit 0)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **40/40 passed**: shared 9, api 29, web 2)
+  - `npm run build` — PASS (exit 0; web bundle `347.61 kB` JS / `7.63 kB` CSS)
+- **Known issues:** Phase 3 + `TASK-008` + `TASK-009` are local only (not yet pushed to GitHub).
+- **Next recommended task:** Push pending changes to GitHub, then start **Phase 4 — Lesson Operations**.
+
+---
+
+## TASK-010 — Port Verified Figma Make Design System into apps/web
+- **Date:** 2026-12-26
+- **Task description:** Inspect the exported `FirstGear_figma/` prototype (referenced in `design.md`), reconcile `design.md` against the real Figma tokens, and port the exact visual design system, brand mark, RoadArt hero, dark `#102C2E` collapsible rail sidebar, sticky topbar, split-screen auth screens, and dashboard hero into `apps/web` without adding new npm dependencies or copying mock data.
+- **Files created:**
+  - `apps/web/public/favicon.png` (copied from `FirstGear_figma/public/favicon.png`)
+  - `apps/web/src/components/Brand.tsx` (`Brand`, `RoadArt`, `PageHeader`)
+- **Files modified:**
+  - `apps/web/index.html` (`theme-color="#102c2e"`, favicon, title, Inter `400–800`)
+  - `apps/web/src/index.css` (full port of `FirstGear_figma/src/index.css` + `App.tsx` visual tokens)
+  - `apps/web/src/components/{AppShell,StatusBadge}.tsx`
+  - `apps/web/src/pages/{LoginPage,ForgotPasswordPage,ResetPasswordPage,DashboardPage}.tsx`
+  - `design.md`, `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None
+- **API changes:** None
+- **Security considerations:** Did NOT copy Figma's hardcoded demo passwords or fake demo sign-in buttons into `LoginPage.tsx`. All auth, CSRF, RBAC, and API error handling remain live and intact.
+- **Tests executed and actual results:**
+  - `npm run typecheck` — PASS (exit 0)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **40/40 passed**: shared 9, api 29, web 2 after updating password-label assertion in `apps/web/tests/ui.test.tsx` to match new `Show password` button)
+  - `npm run build` — PASS (exit 0; web bundle `358.30 kB` JS / `13.66 kB` CSS)
+- **Known issues:** `FirstGear_figma/` is a reference export folder (decide before committing to Git whether to keep or gitignore it).
+- **Next recommended task:** Inspect the restyled app in browser, decide on committing/ignoring `FirstGear_figma/`, push Phase 3 + Admin edits + Figma design port to GitHub, then proceed to Phase 4.
+
+---
+
+## TASK-011 — Add Single `npm run start` Launcher (API + Web)
+- **Date:** 2026-12-26
+- **Task description:** Add a zero-dependency Node launcher (`scripts/start.mjs`) wired to `npm run start` and `npm run dev` so both the Express API (`:4000`) and Vite React app (`:5173`) start together with prefixed logs and clean `Ctrl+C` shutdown on Windows/POSIX.
+- **Files created:** `scripts/start.mjs`
+- **Files modified:** `package.json`, `eslint.config.mjs`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None
+- **API changes:** None
+- **Security considerations:** Zero new dependencies introduced; script forwards only hardcoded `npm run dev:api` and `npm run dev:web` commands with no user input interpolation.
+- **Tests executed and actual results:** Syntax & lint checks executed immediately following creation.
+- **Known issues:** None
+- **Next recommended task:** Push pending changes (Phase 3, Admin edits, Figma port, `npm run start`) to GitHub and decide whether to proceed to Phase 4.

@@ -101,6 +101,16 @@ export const updateStaffStatusSchema = z
 
 export type UpdateStaffStatusInput = z.infer<typeof updateStaffStatusSchema>;
 
+export const updateStaffRoleSchema = z
+  .object({
+    roleCode: z.enum(STAFF_ROLE_CODES, {
+      errorMap: () => ({ message: 'Select a valid staff role.' }),
+    }),
+  })
+  .strict();
+
+export type UpdateStaffRoleInput = z.infer<typeof updateStaffRoleSchema>;
+
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE_SIZE = 100;
 

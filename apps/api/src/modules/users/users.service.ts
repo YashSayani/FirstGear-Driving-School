@@ -1,9 +1,11 @@
 import {
   ERROR_CODES,
+  ROLES,
   type CreateStaffInput,
   type ListUsersQuery,
   type PaginatedResponse,
   type UpdateStaffInput,
+  type UpdateStaffRoleInput,
   type UpdateStaffStatusInput,
   type UserDTO,
 } from '@firstgear/shared';
@@ -29,6 +31,12 @@ export interface UsersService {
     auth: AuthContext,
     userId: string,
     input: UpdateStaffStatusInput,
+    requestId: string,
+  ): Promise<UserDTO>;
+  updateRole(
+    auth: AuthContext,
+    userId: string,
+    input: UpdateStaffRoleInput,
     requestId: string,
   ): Promise<UserDTO>;
 }
@@ -200,6 +208,51 @@ export function createUsersService(
             requestId,
             beforeSummary: { isActive: existing.isActive },
             afterSummary: { isActive: updated.isActive, reason: input.reason ?? null },
+          },
+          tx,
+        );
+
+        return updated;
+      });
+    },
+
+    async updateRole(auth, userId, input, requestId) {
+      if (auth.userId === userId && input.roleCode !== ROLES.ADMIN) {
+        throw conflictError(
+          ERROR_CODES.INVALID_STATE_TRANSITION,
+          'You cannot remove your own Admin role.',
+        );
+      }
+
+      const existing = await usersRepo.findByIdScoped(db, auth.branchIds, userId);
+      if (!existing) {
+        throw notFoundError('User not found.');
+      }
+
+      const roleId = await usersRepo.findRoleIdByCode(db, input.roleCode);
+      if (!roleId) {
+        throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Selected role does not exist.');
+      }
+
+      return db.transaction(async (tx) => {
+        await usersRepo.replaceUserRole(tx, userId, roleId, auth.userId);
+        // SECURITY.md §3: invalidate active sessions immediately after privilege changes
+        await authRepo.revokeAllUserSessions(tx, userId);
+
+        const updated = await usersRepo.findByIdScoped(tx, auth.branchIds, userId);
+        if (!updated) throw notFoundError('User not found.');
+
+        await auditService.record(
+          {
+            branchId: existing.branchIds[0] ?? auth.branchIds[0] ?? null,
+            actorUserId: auth.userId,
+            action: 'user.role_updated',
+            targetType: 'user',
+            targetId: userId,
+            outcome: 'SUCCESS',
+            requestId,
+            beforeSummary: { roles: existing.roles },
+            afterSummary: { roles: updated.roles },
           },
           tx,
         );

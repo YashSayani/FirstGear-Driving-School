@@ -1,7 +1,7 @@
 # FirstGear Design Specification
 
-> **Status: intended design, not yet verified against the prototype.**
-> This is written from the FirstGear Figma Make prompt pack. The code of "FirstGear Design System and App Shell" could not be read, so actual colours, components and screens may differ.
+> **Status: verified against `FirstGear_figma/` (2026-12-26).**
+> Exact tokens, SVG brand mark, RoadArt vector art, dark rail sidebar, split-screen login, and component primitives were extracted directly from `FirstGear_figma/src/index.css` and `FirstGear_figma/src/App.tsx` and ported into `apps/web`.
 
 ## 1. Principles
 - Calm, trustworthy and operational.
@@ -12,17 +12,19 @@
 ## 2. Colour
 | Token | Value | Use |
 |---|---|---|
-| primary | `#0F5C63` | Primary actions, active navigation |
-| accent | `#F2A33A` | Highlights, with dark text |
-| background | `#F7F8F6` | Page |
-| surface | `#FFFFFF` | Cards, drawers |
+| primary | `#0F5C63` | Primary actions, active accents (hover `#0B484E`, soft `#EAF3F1`) |
+| rail | `#102C2E` | Dark sidebar rail & auth hero background (`#193638` surface, `#25494A` active, `#1D393B` hover) |
+| accent | `#F2A33A` | Brand mark, highlights (`#FFC675` active rail icon, `#FFD08B` hero location) |
+| background | `#F7F8F6` | Page canvas |
+| surface | `#FFFFFF` | Cards, drawers, modals, topbar |
 | text | `#17201F` | Body text |
 | text-muted | `#5B6765` | Secondary text |
-| border | `#DDE3E1` | Dividers, decorative edges |
-| success | `#1F7A4D` | Completed, paid, verified |
-| warning | `#9A5B00` | Expiring, pending |
-| danger | `#B3261E` | Failed, destructive |
-| info | `#1D5FA7` | Informational |
+| border | `#DDE3E1` | Dividers, decorative edges (`#F5F8F6` table header, `#F8FAF9` row hover) |
+| success | `#1F7A4D` | Completed, paid, verified (`#E7F4EC` badge bg) |
+| warning | `#9A5B00` | Expiring, pending (`#FFF2DD` badge bg) |
+| danger | `#B3261E` | Failed, destructive (`#FCECEA` badge bg, hover `#912019`) |
+| info | `#1D5FA7` | Informational (`#EAF2FC` badge bg) |
+| neutral | `#465350` | Neutral / secondary state (`#EDF1EF` badge bg) |
 
 Status is always shown with icon and text, never colour alone.
 
@@ -82,9 +84,9 @@ WCAG AA contrast, visible focus, labelled fields, keyboard navigation, targets o
 - A reported breakdown holds the vehicle.
 - Policy pending: trial fee, no-show, unpaid-balance booking, skill rating scale, instructor pay.
 
-## 11. To verify against the prototype
-- [ ] Colour and type values in `index.css`
-- [ ] Components that were actually built
-- [ ] Screens in `Admin.tsx`, `FrontDesk.tsx`, `Instructor.tsx`, `Portal.tsx`
-- [ ] Layouts at 390, 834 and 1440px
-- [ ] Missing states or broken flows
+## 11. Verified against `FirstGear_figma/`
+- [x] Colour and type values in `FirstGear_figma/src/index.css` (added `--color-rail: #102c2e`, `--shadow-panel`, Inter `400–800`)
+- [x] Brand mark SVG, RoadArt SVG, buttons, badges (incl. `neutral`), panels, tables, and modal backdrop in `FirstGear_figma/src/App.tsx`
+- [x] Split-screen Login + dark collapsible Rail sidebar + sticky topbar with breadcrumb & avatar menu ported to `apps/web`
+- [x] `FirstGear_figma/public/favicon.png` copied to `apps/web/public/favicon.png`
+- [ ] Phase 4–7 screens from `Admin.tsx`, `FrontDesk.tsx`, `Instructor.tsx`, and `Portal.tsx` will be ported as their backend APIs are implemented.

@@ -10,11 +10,30 @@ export const REPORT_EXPORT_TYPES = [
 ] as const;
 export type ReportExportType = (typeof REPORT_EXPORT_TYPES)[number];
 
+const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
+
+export const reportDateRangeQuerySchema = z
+  .object({
+    dateFrom: z.string().regex(isoDateRegex, 'Use YYYY-MM-DD format.').optional(),
+    dateTo: z.string().regex(isoDateRegex, 'Use YYYY-MM-DD format.').optional(),
+  })
+  .strict()
+  .refine((v) => !v.dateFrom || !v.dateTo || v.dateFrom <= v.dateTo, {
+    message: 'Start date must be on or before end date.',
+    path: ['dateTo'],
+  });
+
 export const reportExportQuerySchema = z
   .object({
     type: z.enum(REPORT_EXPORT_TYPES),
+    dateFrom: z.string().regex(isoDateRegex, 'Use YYYY-MM-DD format.').optional(),
+    dateTo: z.string().regex(isoDateRegex, 'Use YYYY-MM-DD format.').optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => !v.dateFrom || !v.dateTo || v.dateFrom <= v.dateTo, {
+    message: 'Start date must be on or before end date.',
+    path: ['dateTo'],
+  });
 
 export interface DashboardOverviewDTO {
   generatedAt: string;

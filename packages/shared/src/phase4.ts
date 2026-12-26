@@ -59,6 +59,7 @@ export interface LessonRecordDTO {
   disruptionResolution: DisruptionResolution | null;
   topicsPractised: string | null;
   notes: string | null;
+  privateNotes: string | null;
   nextSteps: string | null;
   sessionConsumed: boolean;
   overrideReason: string | null;
@@ -104,6 +105,7 @@ export const recordLessonSchema = z
     elapsedMinutes: z.number().int().min(0).max(240).optional().nullable(),
     topicsPractised: z.string().trim().max(500).optional().nullable(),
     notes: z.string().trim().max(1500).optional().nullable(),
+    privateNotes: z.string().trim().max(1500).optional().nullable(),
     nextSteps: z.string().trim().max(500).optional().nullable(),
     skills: z
       .array(skillRatingInputSchema)

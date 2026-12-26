@@ -52,7 +52,9 @@ export async function resolveAccessibleLearnerIds(
         .select({ learnerId: lessons.learnerId })
         .from(lessons)
         .where(and(eq(lessons.instructorId, inst.id), inArray(lessons.branchId, auth.branchIds)));
-      for (const r of assigned) allowed.add(r.learnerId);
+      for (const r of assigned) {
+        if (r.learnerId) allowed.add(r.learnerId);
+      }
     }
   }
 

@@ -37,6 +37,7 @@ export const lessonRecords = pgTable(
     disruptionResolution: varchar('disruption_resolution', { length: 30 }),
     topicsPractised: text('topics_practised'),
     notes: text('notes'),
+    privateNotes: text('private_notes'),
     nextSteps: text('next_steps'),
     recordedByUserId: uuid('recorded_by_user_id').references(() => users.id, {
       onDelete: 'set null',

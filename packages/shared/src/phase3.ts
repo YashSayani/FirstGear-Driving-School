@@ -41,6 +41,7 @@ export interface VehicleDTO {
   vehicleCategory: VehicleCategory;
   makeModel: string;
   status: VehicleStatus;
+  isGearless?: boolean;
   notes: string | null;
   isActive: boolean;
   createdAt: string;
@@ -70,8 +71,11 @@ export interface InstructorLeaveDTO {
 export interface LessonDTO {
   id: string;
   branchId: string;
-  enrolmentId: string;
-  learnerId: string;
+  enrolmentId: string | null;
+  learnerId: string | null;
+  enquiryId?: string | null;
+  isTrial?: boolean;
+  preferredInstructorNote?: string | null;
   learnerName: string;
   learnerCode: string;
   instructorId: string;
@@ -162,9 +166,23 @@ export const createLessonSchema = z
     entitlementType: z.enum(ENTITLEMENT_TYPES).default('PRACTICAL'),
     startsAt: z.string().datetime({ offset: true }),
     pickupAddress: z.string().trim().max(400).optional().nullable(),
+    preferredInstructorNote: z.string().trim().max(120).optional().nullable(),
     notes: z.string().trim().max(500).optional().nullable(),
   })
   .strict();
+
+export const createTrialBookingSchema = z
+  .object({
+    instructorId: uuidSchema,
+    vehicleId: uuidSchema,
+    startsAt: z.string().datetime({ offset: true }),
+    durationMinutes: z.number().int().min(15).max(90).default(30),
+    preferredInstructorNote: z.string().trim().max(120).optional().nullable(),
+    notes: z.string().trim().max(500).optional().nullable(),
+  })
+  .strict();
+
+export type CreateTrialBookingInput = z.infer<typeof createTrialBookingSchema>;
 
 export type CreateLessonInput = z.infer<typeof createLessonSchema>;
 

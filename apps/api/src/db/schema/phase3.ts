@@ -10,7 +10,7 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import { branches, users } from './index.js';
-import { enrolments, instructors, learners } from './phase2.js';
+import { enquiries, enrolments, instructors, learners } from './phase2.js';
 
 // ---------------------------------------------------------------------------
 // Vehicles (FR-VEH-01..05)
@@ -26,6 +26,7 @@ export const vehicles = pgTable(
     vehicleCategory: varchar('vehicle_category', { length: 24 }).notNull(),
     makeModel: varchar('make_model', { length: 120 }).notNull(),
     status: varchar('status', { length: 24 }).notNull().default('AVAILABLE'),
+    isGearless: boolean('is_gearless').notNull().default(false),
     notes: text('notes'),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -88,12 +89,11 @@ export const lessons = pgTable(
     branchId: uuid('branch_id')
       .notNull()
       .references(() => branches.id, { onDelete: 'restrict' }),
-    enrolmentId: uuid('enrolment_id')
-      .notNull()
-      .references(() => enrolments.id, { onDelete: 'restrict' }),
-    learnerId: uuid('learner_id')
-      .notNull()
-      .references(() => learners.id, { onDelete: 'restrict' }),
+    enrolmentId: uuid('enrolment_id').references(() => enrolments.id, { onDelete: 'restrict' }),
+    learnerId: uuid('learner_id').references(() => learners.id, { onDelete: 'restrict' }),
+    enquiryId: uuid('enquiry_id').references(() => enquiries.id, { onDelete: 'set null' }),
+    isTrial: boolean('is_trial').notNull().default(false),
+    preferredInstructorNote: varchar('preferred_instructor_note', { length: 120 }),
     instructorId: uuid('instructor_id')
       .notNull()
       .references(() => instructors.id, { onDelete: 'restrict' }),

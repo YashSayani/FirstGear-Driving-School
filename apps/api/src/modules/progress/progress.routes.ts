@@ -49,6 +49,7 @@ async function loadLessonRecordsWithSkills(
     disruptionResolution: string | null;
     topicsPractised: string | null;
     notes: string | null;
+    privateNotes: string | null;
     nextSteps: string | null;
     sessionConsumed: boolean;
     overrideReason: string | null;
@@ -56,6 +57,7 @@ async function loadLessonRecordsWithSkills(
     createdAt: Date;
     updatedAt: Date;
   }>,
+  hidePrivateNotes: boolean = false,
 ): Promise<LessonRecordDTO[]> {
   if (recordRows.length === 0) return [];
   const ids = recordRows.map((r) => r.id);
@@ -89,6 +91,7 @@ async function loadLessonRecordsWithSkills(
     disruptionResolution: (r.disruptionResolution as DisruptionResolution | null) ?? null,
     topicsPractised: r.topicsPractised,
     notes: r.notes,
+    privateNotes: hidePrivateNotes ? null : r.privateNotes,
     nextSteps: r.nextSteps,
     sessionConsumed: r.sessionConsumed,
     overrideReason: r.overrideReason,
@@ -140,12 +143,17 @@ export function createProgressRouter(
               );
             }
           } else {
+            if (!lesson.learnerId) {
+              throw notFoundError('Lesson record not found.');
+            }
             await assertLearnerAccessible(db, req.auth!, lesson.learnerId, {
               requireConsent: req.auth!.roles.includes(ROLES.PARENT) ? 'progress' : undefined,
             });
           }
         }
 
+        const isStaffReader =
+          isStaffManager || req.auth!.roles.includes(ROLES.INSTRUCTOR);
         const rows = await db
           .select({
             id: lessonRecords.id,
@@ -161,6 +169,7 @@ export function createProgressRouter(
             disruptionResolution: lessonRecords.disruptionResolution,
             topicsPractised: lessonRecords.topicsPractised,
             notes: lessonRecords.notes,
+            privateNotes: lessonRecords.privateNotes,
             nextSteps: lessonRecords.nextSteps,
             sessionConsumed: lessons.sessionConsumed,
             overrideReason: lessonRecords.overrideReason,
@@ -175,7 +184,7 @@ export function createProgressRouter(
           .where(eq(lessonRecords.lessonId, lessonId))
           .limit(1);
 
-        const hydrated = await loadLessonRecordsWithSkills(db, rows);
+        const hydrated = await loadLessonRecordsWithSkills(db, rows, !isStaffReader);
         res.status(200).json({ data: hydrated[0] ?? null });
       } catch (err) {
         next(err);
@@ -246,6 +255,15 @@ export function createProgressRouter(
             }
           }
 
+          if (!lesson.enrolmentId || !lesson.learnerId) {
+            throw conflictError(
+              ERROR_CODES.INVALID_STATE_TRANSITION,
+              'Trial bookings do not support standard course progress records.',
+            );
+          }
+          const lessonEnrolmentId = lesson.enrolmentId;
+          const lessonLearnerId = lesson.learnerId;
+
           // OD-02 & OD-03: Only COMPLETED consumes automatically (idempotent once!).
           // NO_SHOW and DISRUPTED leave consumption untouched pending owner policy.
           let consumedNow = false;
@@ -254,7 +272,7 @@ export function createProgressRouter(
               .insert(entitlementLedger)
               .values({
                 branchId: lesson.branchId,
-                enrolmentId: lesson.enrolmentId,
+                enrolmentId: lessonEnrolmentId,
                 entitlementType: lesson.entitlementType,
                 delta: -1,
                 reason: 'LESSON_COMPLETED',
@@ -283,6 +301,7 @@ export function createProgressRouter(
                 disruptionResolution,
                 topicsPractised: input.topicsPractised ?? null,
                 notes: input.notes ?? null,
+                privateNotes: input.privateNotes ?? null,
                 nextSteps: input.nextSteps ?? null,
                 overrideReason: input.overrideReason ?? null,
                 overriddenByUserId: req.auth!.userId,
@@ -297,7 +316,7 @@ export function createProgressRouter(
               .values({
                 lessonId: lesson.id,
                 branchId: lesson.branchId,
-                learnerId: lesson.learnerId,
+                learnerId: lessonLearnerId,
                 instructorId: lesson.instructorId,
                 attendanceStatus: input.attendanceStatus,
                 outcome: input.outcome,
@@ -305,6 +324,7 @@ export function createProgressRouter(
                 disruptionResolution,
                 topicsPractised: input.topicsPractised ?? null,
                 notes: input.notes ?? null,
+                privateNotes: input.privateNotes ?? null,
                 nextSteps: input.nextSteps ?? null,
                 recordedByUserId: req.auth!.userId,
               })
@@ -385,6 +405,7 @@ export function createProgressRouter(
               disruptionResolution: lessonRecords.disruptionResolution,
               topicsPractised: lessonRecords.topicsPractised,
               notes: lessonRecords.notes,
+              privateNotes: lessonRecords.privateNotes,
               nextSteps: lessonRecords.nextSteps,
               sessionConsumed: lessons.sessionConsumed,
               overrideReason: lessonRecords.overrideReason,
@@ -399,7 +420,7 @@ export function createProgressRouter(
             .where(eq(lessonRecords.id, recordId))
             .limit(1);
 
-          return (await loadLessonRecordsWithSkills(tx, rows))[0]!;
+          return (await loadLessonRecordsWithSkills(tx, rows, false))[0]!;
         });
 
         res.status(200).json({ data: saved });
@@ -429,6 +450,11 @@ export function createProgressRouter(
           requireConsent: req.auth!.roles.includes(ROLES.PARENT) ? 'progress' : undefined,
         });
 
+        const isStaffReader =
+          req.auth!.roles.includes(ROLES.ADMIN) ||
+          req.auth!.roles.includes(ROLES.RECEPTIONIST) ||
+          req.auth!.roles.includes(ROLES.INSTRUCTOR);
+
         const rows = await db
           .select({
             id: lessonRecords.id,
@@ -444,6 +470,7 @@ export function createProgressRouter(
             disruptionResolution: lessonRecords.disruptionResolution,
             topicsPractised: lessonRecords.topicsPractised,
             notes: lessonRecords.notes,
+            privateNotes: lessonRecords.privateNotes,
             nextSteps: lessonRecords.nextSteps,
             sessionConsumed: lessons.sessionConsumed,
             overrideReason: lessonRecords.overrideReason,
@@ -458,7 +485,7 @@ export function createProgressRouter(
           .where(and(eq(lessonRecords.learnerId, learnerId), eq(lessonRecords.branchId, learner.branchId)))
           .orderBy(desc(lessons.startsAt));
 
-        const records = await loadLessonRecordsWithSkills(db, rows);
+        const records = await loadLessonRecordsWithSkills(db, rows, !isStaffReader);
 
         // Compute per-skill latest & average rating (records ordered newest first)
         const skillStats = new Map<SkillCode, { latest: number; sum: number; count: number }>();

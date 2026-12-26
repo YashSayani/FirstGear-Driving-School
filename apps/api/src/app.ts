@@ -24,6 +24,7 @@ import { createEnquiriesRouter } from './modules/enquiries/enquiries.routes.js';
 import { createFinanceRouter } from './modules/finance/finance.routes.js';
 import { createFleetRouter } from './modules/fleet/fleet.routes.js';
 import { createGuardiansAndWebhooksRouter } from './modules/guardians/guardians.routes.js';
+import { createImportsRouter } from './modules/imports/imports.routes.js';
 import { createInstructorsRouter } from './modules/instructors/instructors.routes.js';
 import { createLearnersRouter } from './modules/learners/learners.routes.js';
 import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
@@ -246,6 +247,10 @@ export function createApp(deps: AppDependencies) {
   apiV1.use(
     '/',
     createReportsRouter(db, auditService, requireAuth, requirePermission),
+  );
+  apiV1.use(
+    '/',
+    createImportsRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
   );
 
   app.use('/api/v1', apiV1);

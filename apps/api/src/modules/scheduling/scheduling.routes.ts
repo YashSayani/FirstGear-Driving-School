@@ -6,6 +6,7 @@ import {
   completeLessonSchema,
   createLeaveSchema,
   createLessonSchema,
+  createTrialBookingSchema,
   ERROR_CODES,
   listLessonsQuerySchema,
   PERMISSIONS,
@@ -23,6 +24,7 @@ import {
 } from '@firstgear/shared';
 import type { DbClient, DbExecutor } from '../../db/index.js';
 import {
+  enquiries,
   enrolments,
   entitlementLedger,
   instructorAvailability,
@@ -555,8 +557,12 @@ export function createSchedulingRouter(
             branchId: lessons.branchId,
             enrolmentId: lessons.enrolmentId,
             learnerId: lessons.learnerId,
+            enquiryId: lessons.enquiryId,
+            isTrial: lessons.isTrial,
+            preferredInstructorNote: lessons.preferredInstructorNote,
             learnerName: learners.fullName,
             learnerCode: learners.learnerCode,
+            enquiryName: enquiries.fullName,
             instructorId: lessons.instructorId,
             instructorName: users.fullName,
             vehicleId: lessons.vehicleId,
@@ -575,7 +581,8 @@ export function createSchedulingRouter(
             updatedAt: lessons.updatedAt,
           })
           .from(lessons)
-          .innerJoin(learners, eq(lessons.learnerId, learners.id))
+          .leftJoin(learners, eq(lessons.learnerId, learners.id))
+          .leftJoin(enquiries, eq(lessons.enquiryId, enquiries.id))
           .innerJoin(instructors, eq(lessons.instructorId, instructors.id))
           .innerJoin(users, eq(instructors.userId, users.id))
           .innerJoin(vehicles, eq(lessons.vehicleId, vehicles.id))
@@ -589,8 +596,11 @@ export function createSchedulingRouter(
           branchId: r.branchId,
           enrolmentId: r.enrolmentId,
           learnerId: r.learnerId,
-          learnerName: r.learnerName,
-          learnerCode: r.learnerCode,
+          enquiryId: r.enquiryId,
+          isTrial: r.isTrial,
+          preferredInstructorNote: r.preferredInstructorNote,
+          learnerName: r.learnerName ?? r.enquiryName ?? 'Trial Enquiry',
+          learnerCode: r.learnerCode ?? (r.isTrial ? 'TRIAL' : '—'),
           instructorId: r.instructorId,
           instructorName: r.instructorName,
           vehicleId: r.vehicleId,
@@ -660,6 +670,7 @@ export function createSchedulingRouter(
               endsAt,
               status: 'SCHEDULED',
               pickupAddress: input.pickupAddress ?? learner.pickupAddress ?? null,
+              preferredInstructorNote: input.preferredInstructorNote ?? null,
               notes: input.notes ?? null,
               sessionConsumed: false,
               createdByUserId: req.auth!.userId,
@@ -747,6 +758,13 @@ export function createSchedulingRouter(
 
           const targetInstructorId = input.instructorId ?? existing.instructorId;
           const targetVehicleId = input.vehicleId ?? existing.vehicleId;
+
+          if (!existing.enrolmentId) {
+            throw conflictError(
+              ERROR_CODES.INVALID_STATE_TRANSITION,
+              'Trial bookings cannot be rescheduled through the enrolled lesson endpoint.',
+            );
+          }
 
           const { endsAt } = await validateBookingEligibility(tx, {
             branchIds: req.auth!.branchIds,
@@ -871,7 +889,7 @@ export function createSchedulingRouter(
           const shouldConsume = late && !input.waiveLateConsumption;
 
           let consumed = false;
-          if (shouldConsume) {
+          if (shouldConsume && existing.enrolmentId) {
             consumed = await consumeLessonEntitlementOnce(tx, {
               branchId: existing.branchId,
               enrolmentId: existing.enrolmentId,
@@ -989,20 +1007,22 @@ export function createSchedulingRouter(
             );
           }
 
-          const deductedNow = await consumeLessonEntitlementOnce(tx, {
-            branchId: existing.branchId,
-            enrolmentId: existing.enrolmentId,
-            entitlementType: existing.entitlementType,
-            lessonId,
-            reason: 'LESSON_COMPLETED',
-            actorUserId: req.auth!.userId,
-          });
+          const deductedNow = existing.enrolmentId
+            ? await consumeLessonEntitlementOnce(tx, {
+                branchId: existing.branchId,
+                enrolmentId: existing.enrolmentId,
+                entitlementType: existing.entitlementType,
+                lessonId,
+                reason: 'LESSON_COMPLETED',
+                actorUserId: req.auth!.userId,
+              })
+            : false;
 
           const [row] = await tx
             .update(lessons)
             .set({
               status: 'COMPLETED',
-              sessionConsumed: true,
+              sessionConsumed: Boolean(existing.enrolmentId),
               ...(input.notes ? { notes: input.notes } : {}),
               updatedAt: new Date(),
             })
@@ -1034,6 +1054,154 @@ export function createSchedulingRouter(
         });
 
         res.status(200).json({ data: result });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  // Trial booking for an enquiry without requiring an enrolment (LEAD-06; trial fee stays Policy pending)
+  router.post(
+    '/enquiries/:enquiryId/trial',
+    requireAuth,
+    requireCsrf,
+    requirePermission(PERMISSIONS.LESSON_SCHEDULE),
+    async (req, res, next) => {
+      try {
+        const enquiryId = parseParam(uuidSchema, req.params.enquiryId, 'enquiryId');
+        const input = parseBody(createTrialBookingSchema, req);
+        const startsAt = new Date(input.startsAt);
+        const endsAt = new Date(startsAt.getTime() + input.durationMinutes * 60_000);
+
+        if (startsAt.getTime() <= Date.now()) {
+          throw new AppError(
+            400,
+            ERROR_CODES.VALIDATION_ERROR,
+            'Trial lessons cannot be scheduled in the past.',
+          );
+        }
+
+        const created = await db.transaction(async (tx) => {
+          const [enquiry] = await tx
+            .select()
+            .from(enquiries)
+            .where(and(eq(enquiries.id, enquiryId), inArray(enquiries.branchId, req.auth!.branchIds)))
+            .limit(1);
+          if (!enquiry) throw notFoundError('Enquiry not found.');
+
+          const branchConfig = await loadBranchSchedulingSettings(tx, enquiry.branchId);
+          if (
+            !isWithinOperatingHours(
+              startsAt,
+              endsAt,
+              branchConfig.operatingHours.start,
+              branchConfig.operatingHours.end,
+              branchConfig.operatingHours.timezone,
+            )
+          ) {
+            throw new AppError(
+              400,
+              ERROR_CODES.OUTSIDE_OPERATING_HOURS,
+              `Trial must start and end between ${branchConfig.operatingHours.start} and ${branchConfig.operatingHours.end} (${branchConfig.operatingHours.timezone}).`,
+            );
+          }
+
+          const holiday = findHolidayForDate(
+            startsAt,
+            branchConfig.holidays,
+            branchConfig.operatingHours.timezone,
+          );
+          if (holiday) {
+            throw new AppError(
+              400,
+              ERROR_CODES.VALIDATION_ERROR,
+              `Cannot schedule trial on holiday: ${holiday.label} (${holiday.date}).`,
+            );
+          }
+
+          const [instructor] = await tx
+            .select()
+            .from(instructors)
+            .where(and(eq(instructors.id, input.instructorId), eq(instructors.branchId, enquiry.branchId)))
+            .limit(1);
+          if (!instructor || !instructor.isActive || instructor.employmentStatus !== 'ACTIVE') {
+            throw conflictError(ERROR_CODES.INSTRUCTOR_UNAVAILABLE, 'Selected instructor is unavailable.');
+          }
+
+          const [vehicle] = await tx
+            .select()
+            .from(vehicles)
+            .where(and(eq(vehicles.id, input.vehicleId), eq(vehicles.branchId, enquiry.branchId)))
+            .limit(1);
+          if (
+            !vehicle ||
+            !vehicle.isActive ||
+            UNAVAILABLE_VEHICLE_STATUSES.includes(vehicle.status as VehicleStatus)
+          ) {
+            throw conflictError(ERROR_CODES.VEHICLE_UNAVAILABLE, 'Selected vehicle is unavailable.');
+          }
+
+          const [trialLesson] = await tx
+            .insert(lessons)
+            .values({
+              branchId: enquiry.branchId,
+              enrolmentId: null,
+              learnerId: null,
+              enquiryId: enquiry.id,
+              isTrial: true,
+              preferredInstructorNote: input.preferredInstructorNote ?? null,
+              instructorId: instructor.id,
+              vehicleId: vehicle.id,
+              entitlementType: 'PRACTICAL',
+              startsAt,
+              endsAt,
+              status: 'SCHEDULED',
+              notes: input.notes ?? null,
+              sessionConsumed: false,
+              createdByUserId: req.auth!.userId,
+            })
+            .returning();
+
+          await tx
+            .update(enquiries)
+            .set({ status: 'TRIAL_SCHEDULED', updatedAt: new Date() })
+            .where(eq(enquiries.id, enquiry.id));
+
+          await tx.insert(lessonEvents).values({
+            lessonId: trialLesson!.id,
+            action: 'TRIAL_BOOKED',
+            actorUserId: req.auth!.userId,
+            reason: input.notes ?? 'Trial lesson booked without enrolment',
+          });
+
+          await auditService.record(
+            {
+              branchId: enquiry.branchId,
+              actorUserId: req.auth!.userId,
+              action: 'enquiry.trial_scheduled',
+              targetType: 'lesson',
+              targetId: trialLesson!.id,
+              outcome: 'SUCCESS',
+              requestId: req.requestId,
+              afterSummary: {
+                enquiryId: enquiry.id,
+                isTrial: true,
+                trialFeeStatus: 'POLICY_PENDING',
+                startsAt: startsAt.toISOString(),
+              },
+            },
+            tx,
+          );
+
+          return {
+            ...trialLesson!,
+            startsAt: trialLesson!.startsAt.toISOString(),
+            endsAt: trialLesson!.endsAt.toISOString(),
+            trialFeeStatus: 'POLICY_PENDING' as const,
+          };
+        });
+
+        res.status(201).json({ data: created });
       } catch (err) {
         next(err);
       }

@@ -47,32 +47,34 @@ function getTomorrowIstBounds(now: Date = new Date()): {
 async function resolveScheduleRecipients(
   executor: DbExecutor,
   input: {
-    learnerId: string;
+    learnerId: string | null;
     instructorIds: string[];
     includeInstructors: boolean;
   },
 ): Promise<string[]> {
   const recipients = new Set<string>();
 
-  const [learner] = await executor
-    .select({ userId: learners.userId })
-    .from(learners)
-    .where(eq(learners.id, input.learnerId))
-    .limit(1);
-  if (learner?.userId) recipients.add(learner.userId);
+  if (input.learnerId) {
+    const [learner] = await executor
+      .select({ userId: learners.userId })
+      .from(learners)
+      .where(eq(learners.id, input.learnerId))
+      .limit(1);
+    if (learner?.userId) recipients.add(learner.userId);
 
-  const guardianRows = await executor
-    .select({ guardianUserId: guardianLinks.guardianUserId })
-    .from(guardianLinks)
-    .where(
-      and(
-        eq(guardianLinks.learnerId, input.learnerId),
-        eq(guardianLinks.canViewSchedule, true),
-        isNull(guardianLinks.revokedAt),
-      ),
-    );
-  for (const g of guardianRows) {
-    recipients.add(g.guardianUserId);
+    const guardianRows = await executor
+      .select({ guardianUserId: guardianLinks.guardianUserId })
+      .from(guardianLinks)
+      .where(
+        and(
+          eq(guardianLinks.learnerId, input.learnerId),
+          eq(guardianLinks.canViewSchedule, true),
+          isNull(guardianLinks.revokedAt),
+        ),
+      );
+    for (const g of guardianRows) {
+      recipients.add(g.guardianUserId);
+    }
   }
 
   if (input.includeInstructors && input.instructorIds.length > 0) {
@@ -149,7 +151,7 @@ export async function emitLessonLifecycleNotifications(
     branchId: string;
     lessonId: string;
     eventId?: string;
-    learnerId: string;
+    learnerId: string | null;
     instructorIds: string[];
     startsAt: Date;
     reason?: string | null;

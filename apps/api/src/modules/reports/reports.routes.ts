@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, lt, lte } from 'drizzle-orm';
 import {
   buildCsvDocument,
   PERMISSIONS,
+  reportDateRangeQuerySchema,
   reportExportQuerySchema,
   type DashboardOverviewDTO,
   type PermissionCode,
@@ -42,6 +43,16 @@ function todayIstBounds(): { todayIso: string; startUtc: Date; endUtc: Date } {
   return { todayIso, startUtc, endUtc };
 }
 
+function parseIstRangeBounds(
+  dateFrom?: string,
+  dateTo?: string,
+): { fromUtc: Date | null; toUtc: Date | null } {
+  return {
+    fromUtc: dateFrom ? new Date(`${dateFrom}T00:00:00+05:30`) : null,
+    toUtc: dateTo ? new Date(`${dateTo}T23:59:59.999+05:30`) : null,
+  };
+}
+
 export function createReportsRouter(
   db: DbClient,
   auditService: AuditService,
@@ -57,8 +68,10 @@ export function createReportsRouter(
     requirePermission(PERMISSIONS.REPORT_VIEW),
     async (req, res, next) => {
       try {
+        const query = parseQuery(reportDateRangeQuerySchema, req);
         const branchIds = req.auth!.branchIds;
         const { todayIso, startUtc, endUtc } = todayIstBounds();
+        const { fromUtc, toUtc } = parseIstRangeBounds(query.dateFrom, query.dateTo);
 
         if (branchIds.length === 0) {
           res.status(200).json({
@@ -168,27 +181,63 @@ export function createReportsRouter(
           db
             .select({ status: enquiries.status })
             .from(enquiries)
-            .where(inArray(enquiries.branchId, branchIds)),
+            .where(
+              and(
+                inArray(enquiries.branchId, branchIds),
+                ...(fromUtc ? [gte(enquiries.createdAt, fromUtc)] : []),
+                ...(toUtc ? [lte(enquiries.createdAt, toUtc)] : []),
+              ),
+            ),
           db
             .select({ isActive: learners.isActive })
             .from(learners)
-            .where(inArray(learners.branchId, branchIds)),
+            .where(
+              and(
+                inArray(learners.branchId, branchIds),
+                ...(fromUtc ? [gte(learners.createdAt, fromUtc)] : []),
+                ...(toUtc ? [lte(learners.createdAt, toUtc)] : []),
+              ),
+            ),
           db
             .select({ status: enrolments.status })
             .from(enrolments)
-            .where(inArray(enrolments.branchId, branchIds)),
+            .where(
+              and(
+                inArray(enrolments.branchId, branchIds),
+                ...(fromUtc ? [gte(enrolments.createdAt, fromUtc)] : []),
+                ...(toUtc ? [lte(enrolments.createdAt, toUtc)] : []),
+              ),
+            ),
           db
             .select({ id: invoices.id, totalPaise: invoices.totalPaise })
             .from(invoices)
-            .where(inArray(invoices.branchId, branchIds)),
+            .where(
+              and(
+                inArray(invoices.branchId, branchIds),
+                ...(fromUtc ? [gte(invoices.createdAt, fromUtc)] : []),
+                ...(toUtc ? [lte(invoices.createdAt, toUtc)] : []),
+              ),
+            ),
           db
             .select({ invoiceId: payments.invoiceId, amountPaise: payments.amountPaise })
             .from(payments)
-            .where(inArray(payments.branchId, branchIds)),
+            .where(
+              and(
+                inArray(payments.branchId, branchIds),
+                ...(fromUtc ? [gte(payments.paidAt, fromUtc)] : []),
+                ...(toUtc ? [lte(payments.paidAt, toUtc)] : []),
+              ),
+            ),
           db
             .select({ amountPaise: refunds.amountPaise })
             .from(refunds)
-            .where(inArray(refunds.branchId, branchIds)),
+            .where(
+              and(
+                inArray(refunds.branchId, branchIds),
+                ...(fromUtc ? [gte(refunds.createdAt, fromUtc)] : []),
+                ...(toUtc ? [lte(refunds.createdAt, toUtc)] : []),
+              ),
+            ),
           db
             .select({
               invoiceId: installments.invoiceId,
@@ -328,6 +377,7 @@ export function createReportsRouter(
         const query = parseQuery(reportExportQuerySchema, req);
         const branchIds = req.auth!.branchIds;
         const type: ReportExportType = query.type;
+        const { fromUtc, toUtc } = parseIstRangeBounds(query.dateFrom, query.dateTo);
 
         let headers: string[] = [];
         let rows: Array<Array<unknown>> = [];
@@ -368,7 +418,13 @@ export function createReportsRouter(
             const data = await db
               .select()
               .from(payments)
-              .where(inArray(payments.branchId, branchIds))
+              .where(
+                and(
+                  inArray(payments.branchId, branchIds),
+                  ...(fromUtc ? [gte(payments.paidAt, fromUtc)] : []),
+                  ...(toUtc ? [lte(payments.paidAt, toUtc)] : []),
+                ),
+              )
               .orderBy(desc(payments.paidAt));
             rows = data.map((r) => [
               r.receiptNumber,
@@ -425,7 +481,13 @@ export function createReportsRouter(
             const data = await db
               .select()
               .from(lessons)
-              .where(inArray(lessons.branchId, branchIds))
+              .where(
+                and(
+                  inArray(lessons.branchId, branchIds),
+                  ...(fromUtc ? [gte(lessons.startsAt, fromUtc)] : []),
+                  ...(toUtc ? [lte(lessons.startsAt, toUtc)] : []),
+                ),
+              )
               .orderBy(desc(lessons.startsAt));
             rows = data.map((r) => [
               r.startsAt.toISOString(),

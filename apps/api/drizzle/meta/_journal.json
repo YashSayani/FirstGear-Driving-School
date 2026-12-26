@@ -57,6 +57,20 @@
       "when": 1798291546402,
       "tag": "0007_phase4_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798292328787,
+      "tag": "0008_simple_vulcan",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798292330386,
+      "tag": "0009_phase5_checks",
+      "breakpoints": true
     }
   ]
 }

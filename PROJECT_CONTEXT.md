@@ -99,10 +99,10 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 6. Database Implementation Status
 
-- **Status:** `Phase 1–4 Schema, Migrations, Seed & Constraints Verified on Live PostgreSQL 18.6`
+- **Status:** `Phase 1–5 Schema, Migrations, Seed & Constraints Verified on Live PostgreSQL 18.6`
 - **Local environment:** Single database `firstgear` on `localhost:5432` connected via git-ignored `.env`.
-- **Tables live in PostgreSQL (27):** Phases 1–3 (25) + Phase 4 (`lesson_records`, `skill_assessments`).
-- **Migrations applied (`apps/api/drizzle/`):** `0000`–`0005` (Phases 1–3) + `0006_empty_daimon_hellstrom.sql` & `0007_phase4_checks.sql` (Phase 4 `CHECK` constraints for attendance, outcome, elapsed minutes, disruption resolution, rating 1–5, and skill codes).
+- **Tables live in PostgreSQL (32):** Phases 1–4 (27) + Phase 5 (`vehicle_documents`, `maintenance_records`, `fuel_records`, `vehicle_incidents`, `traffic_fines`).
+- **Migrations applied (`apps/api/drizzle/`):** `0000`–`0007` (Phases 1–4) + `0008_simple_vulcan.sql` & `0009_phase5_checks.sql` (Phase 5 `CHECK` constraints including DB-level `BR-10` traffic fine evidence check).
 - **Live concurrency proof passed:** Simultaneous overlapping inserts -> `concurrentWins=1`, loser rejected with PostgreSQL `23P01`; back-to-back lessons succeeded; rebooking after cancel succeeded.
 
 ---
@@ -115,6 +115,7 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
   - `/instructors/:instructorId/availability` (`GET`, `PUT`), `/instructors/:instructorId/leaves` (`POST` returning affected future bookings)
   - `/lessons` (`GET` role-scoped, `POST` transactional `BR-01` + `23P01`→`409 SLOT_CONFLICT`, `POST /:id/reschedule`, `POST /:id/cancel` enforcing `BR-03` 3-hour IST rule, `POST /:id/complete` enforcing idempotent single-use ledger consumption)
   - Phase 4: `GET/PUT /lessons/:lessonId/record` (attendance, outcome `COMPLETED`/`NO_SHOW`/`DISRUPTED`, 9-skill ratings, topics/notes/next steps, Admin-only override with mandatory reason), `GET /learners/:learnerId/progress` (cross-instructor continuity, per-skill latest & average ratings, outcome counts).
+  - Phase 5: `GET /fleet/alerts`, `GET /vehicles/:vehicleId/fleet` (server-computed operating cost summary), `POST /vehicles/:vehicleId/{documents,maintenance,fuel,incidents,fines}`, `PATCH /traffic-fines/:fineId` (`BR-10` evidence enforced).
 
 ---
 
@@ -284,18 +285,18 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 16. Latest Completed Task
 
-- **Task ID:** `TASK-012` (2026-12-26)
-- **Summary:** Implemented Phase 4 — Lesson Operations (`lesson_records`, `skill_assessments`, migrations `0006` & `0007`, `GET/PUT /lessons/:lessonId/record`, `GET /learners/:learnerId/progress` with cross-instructor continuity, `OD-02`/`OD-03`/`OD-15` policy-pending handling, Admin-only override with mandatory reason, Schedule record modal, and Learner Progress section). All checks passing (`41/41` tests).
+- **Task ID:** `TASK-013` (2026-12-26)
+- **Summary:** Implemented Phase 5 — Fleet Operations (`vehicle_documents`, `maintenance_records`, `fuel_records`, `vehicle_incidents`, `traffic_fines`, migrations `0008` & `0009` with DB-level `BR-10` check, `/fleet/alerts`, `/vehicles/:id/fleet` operating-cost summary, `VehicleDetailPage`, and fleet alert banner on `VehiclesPage`). All checks passing (`43/43` tests).
 
 ---
 
 ## 17. Current Development Status
 
-**`Phase 4 Lesson Operations Implemented & Migrated on PostgreSQL 18.6 — Phases 1–3 on GitHub (db08a0d); Phase 4 local ready for push`**
+**`Phase 5 Fleet Operations Implemented & Migrated on PostgreSQL 18.6 — Phases 1–4 on GitHub (d4d49e6); Phase 5 local ready for push`**
 
 ---
 
 ## 18. Recommended Next Task
 
-1. Push Phase 4 to GitHub (`https://github.com/YashSayani/FirstGear-Driving-School`) after secret check.
-2. Proceed to **Phase 5 — Fleet Operations** (vehicle documents & expiry reminders, servicing/maintenance history, fuel & odometer logs, incidents/accidents, traffic fines with `Unassigned/Under Review` state).
+1. Push Phase 5 to GitHub (`https://github.com/YashSayani/FirstGear-Driving-School`) after secret check.
+2. Proceed to **Phase 6 — Finance & Billing** (invoices separating school vs. government/RTO fees, configurable GST, partial/multiple offline payments, custom installment schedules, due-date extensions, manual late fees, receipts, linked immutable refunds, and financial reports distinguishing collected vs. billed vs. outstanding).

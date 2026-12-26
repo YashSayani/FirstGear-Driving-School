@@ -15,6 +15,7 @@ import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SchedulePage } from './pages/SchedulePage';
 import { StaffPage } from './pages/StaffPage';
 import { NotFoundPage } from './pages/StatusPages';
+import { VehicleDetailPage } from './pages/VehicleDetailPage';
 import { VehiclesPage } from './pages/VehiclesPage';
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -61,6 +62,7 @@ export function App() {
             <Route path="/learners/:learnerId" element={<LearnerDetailPage />} />
             <Route path="/schedule" element={<SchedulePage />} />
             <Route path="/vehicles" element={<VehiclesPage />} />
+            <Route path="/vehicles/:vehicleId" element={<VehicleDetailPage />} />
             <Route path="/courses" element={<CoursesPage />} />
             <Route path="/instructors" element={<InstructorsPage />} />
             <Route path="/staff" element={<StaffPage />} />

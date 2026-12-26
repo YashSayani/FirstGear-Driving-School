@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import {
   PERMISSIONS,
   VEHICLE_STATUSES,
@@ -29,6 +30,12 @@ export function VehiclesPage() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [affected, setAffected] = useState<AffectedBooking[]>([]);
+  const [alerts, setAlerts] = useState<{
+    expiredDocs: Array<{ id: string; registrationNumber: string; documentType: string }>;
+    expiringDocs: Array<{ id: string; registrationNumber: string; documentType: string; daysUntilExpiry: number }>;
+    openIncidentsCount: number;
+    unassignedFinesCount: number;
+  } | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
   const [regNo, setRegNo] = useState('');
@@ -48,6 +55,8 @@ export function VehiclesPage() {
     try {
       const res = await apiRequest<{ data: VehicleDTO[] }>('/vehicles');
       setVehicles(res.data);
+      const alertRes = await apiRequest<{ data: typeof alerts }>('/fleet/alerts').catch(() => null);
+      if (alertRes) setAlerts(alertRes.data);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to load vehicles.');
     } finally {
@@ -150,6 +159,23 @@ export function VehiclesPage() {
           <span>{feedback}</span>
         </div>
       )}
+      {alerts &&
+        (alerts.expiredDocs.length > 0 ||
+          alerts.expiringDocs.length > 0 ||
+          alerts.openIncidentsCount > 0 ||
+          alerts.unassignedFinesCount > 0) && (
+          <div className="fg-alert fg-alert-warning" role="status">
+            <AlertTriangle size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
+            <div className="fg-small">
+              <strong>Fleet attention needed:</strong>{' '}
+              {alerts.expiredDocs.length > 0 && `${alerts.expiredDocs.length} expired doc(s). `}
+              {alerts.expiringDocs.length > 0 && `${alerts.expiringDocs.length} expiring soon. `}
+              {alerts.openIncidentsCount > 0 && `${alerts.openIncidentsCount} open incident(s). `}
+              {alerts.unassignedFinesCount > 0 &&
+                `${alerts.unassignedFinesCount} traffic fine(s) under review.`}
+            </div>
+          </div>
+        )}
       {affected.length > 0 && (
         <div className="fg-alert" style={{ background: 'var(--fg-warning-soft)', color: 'var(--fg-warning)' }} role="alert">
           <AlertTriangle size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
@@ -188,7 +214,7 @@ export function VehiclesPage() {
                 <th>Vehicle</th>
                 <th>Category</th>
                 <th>Status</th>
-                {canManage && <th>Actions</th>}
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -200,21 +226,26 @@ export function VehiclesPage() {
                   <td>
                     <StatusBadge tone={badgeTone(v.status)} label={v.status} />
                   </td>
-                  {canManage && (
-                    <td>
-                      <button
-                        type="button"
-                        className="fg-btn"
-                        onClick={() => {
-                          setStatusTarget(v);
-                          setNextStatus(v.status === 'AVAILABLE' ? 'BREAKDOWN' : 'AVAILABLE');
-                          setStatusReason('');
-                        }}
-                      >
-                        Change status
-                      </button>
-                    </td>
-                  )}
+                  <td>
+                    <div className="fg-row-actions">
+                      <Link to={`/vehicles/${v.id}`} className="fg-btn">
+                        Fleet details
+                      </Link>
+                      {canManage && (
+                        <button
+                          type="button"
+                          className="fg-btn"
+                          onClick={() => {
+                            setStatusTarget(v);
+                            setNextStatus(v.status === 'AVAILABLE' ? 'BREAKDOWN' : 'AVAILABLE');
+                            setStatusReason('');
+                          }}
+                        >
+                          Change status
+                        </button>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>

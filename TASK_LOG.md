@@ -347,3 +347,33 @@
   - `npm run build` — PASS (exit 0; web bundle `368.53 kB` JS / `13.66 kB` CSS)
 - **Known issues:** Phase 4 is local only (not yet pushed to GitHub). `OD-02`, `OD-03`, and `OD-15` remain pending owner confirmation.
 - **Next recommended task:** Push Phase 4 to GitHub, then start **Phase 5 — Fleet Operations**.
+
+---
+
+## TASK-013 — Phase 5 Fleet Operations
+- **Date:** 2026-12-26
+- **Task description:** Implement Phase 5 Fleet Operations end-to-end across `packages/shared`, `apps/api`, PostgreSQL (`0008` & `0009`), and `apps/web`: vehicle documents & expiry tracking (`VALID`/`EXPIRING_SOON`/`EXPIRED`), maintenance/servicing with optional safe return-to-service gate, fuel & odometer logs (integer mL & integer paise), incident/breakdown reports, traffic fines (`BR-10`: defaults to `UNASSIGNED_UNDER_REVIEW`, requires supporting evidence for instructor attribution), and server-computed operating cost summary.
+- **Files created:**
+  - `packages/shared`: `src/phase5.ts`, `tests/phase5.test.ts`
+  - `apps/api`: `src/db/schema/phase5.ts`, `drizzle/0008_simple_vulcan.sql`, `drizzle/0009_phase5_checks.sql`, `drizzle/meta/0008_snapshot.json`, `drizzle/meta/0009_snapshot.json`, `src/modules/fleet/fleet.routes.ts`
+  - `apps/web`: `src/pages/VehicleDetailPage.tsx`
+- **Files modified:**
+  - `packages/shared/src/index.ts`
+  - `apps/api/src/db/schema/index.ts`, `apps/api/src/app.ts`, `apps/api/drizzle/meta/_journal.json`
+  - `apps/web/src/pages/VehiclesPage.tsx`, `apps/web/src/App.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** Applied `0008` & `0009` (**32 tables live**): `vehicle_documents`, `maintenance_records`, `fuel_records`, `vehicle_incidents`, `traffic_fines` with domain `CHECK` constraints including DB-enforced `traffic_fines_br10_evidence_check`.
+- **API changes:** Added `/api/v1/fleet/alerts`, `/api/v1/vehicles/:vehicleId/{fleet,documents,maintenance,fuel,incidents,fines}`, and `PATCH /api/v1/traffic-fines/:fineId`.
+- **Security considerations:**
+  - All money stored as integer paise; fuel volume stored as integer mL (no floats).
+  - Enforced `BR-10` in both Zod schema and PostgreSQL `CHECK` constraint (cannot attribute a traffic fine without instructor + evidence notes).
+  - Branch scope checked on every query/mutation; Admin-only for documents, maintenance, fuel, and fines; Instructors/Receptionists/Admins can report vehicle incidents.
+- **Tests executed and actual results:**
+  - `npm run db:migrate` — PASS (exit 0)
+  - `npm run typecheck` — PASS (exit 0)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **43/43 passed**: shared 12, api 29, web 2)
+  - `npm run build` — PASS (exit 0; web bundle `385.80 kB` JS / `13.66 kB` CSS)
+- **Known issues:** Phase 5 is local only (not yet pushed to GitHub).
+- **Next recommended task:** Push Phase 5 to GitHub, then proceed to **Phase 6 — Finance & Billing**.

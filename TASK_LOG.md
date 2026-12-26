@@ -317,3 +317,33 @@
 - **Tests executed and actual results:** Syntax & lint checks executed immediately following creation.
 - **Known issues:** None
 - **Next recommended task:** Push pending changes (Phase 3, Admin edits, Figma port, `npm run start`) to GitHub and decide whether to proceed to Phase 4.
+
+---
+
+## TASK-012 — Phase 4 Lesson Operations (Attendance, Skill Assessments & Progress)
+- **Date:** 2026-12-26
+- **Task description:** Implement Phase 4 end-to-end across `packages/shared`, `apps/api`, PostgreSQL (`0006` & `0007`), and `apps/web`: attendance & outcome recording (`COMPLETED`/`NO_SHOW`/`DISRUPTED`), 9-skill assessments (configurable 1–5 scale marked `POLICY_PENDING`), topics practised, notes, next steps, cross-instructor progress continuity, and Admin-only override with mandatory reason.
+- **Files created:**
+  - `packages/shared`: `src/phase4.ts`, `tests/phase4.test.ts`
+  - `apps/api`: `src/db/schema/phase4.ts`, `drizzle/0006_empty_daimon_hellstrom.sql`, `drizzle/0007_phase4_checks.sql`, `drizzle/meta/0006_snapshot.json`, `drizzle/meta/0007_snapshot.json`, `src/modules/progress/progress.routes.ts`
+- **Files modified:**
+  - `packages/shared/src/index.ts`
+  - `apps/api/src/db/schema/index.ts`, `apps/api/src/app.ts`, `apps/api/drizzle/meta/_journal.json`
+  - `apps/web/src/pages/{SchedulePage,LearnerDetailPage}.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** Applied `0006` & `0007` (**27 tables live**): added `lesson_records` and `skill_assessments` with domain `CHECK` constraints.
+- **API changes:** Added `GET/PUT /api/v1/lessons/:lessonId/record` and `GET /api/v1/learners/:learnerId/progress`.
+- **Security considerations:**
+  - Instructors can only record lessons assigned to them and can only view progress for learners assigned to them; Admin/Receptionist scoped to branch.
+  - Modifying an existing lesson record requires `attendance.override` (Admin only) + mandatory `overrideReason` and writes `lesson.record_overridden` audit event + `lesson_events`.
+  - Respects `OD-02` (`NO_SHOW` does not auto-consume), `OD-03` (`DISRUPTED` sets `PENDING_REVIEW` without auto-consuming/refunding), and `OD-15` (1–5 rating scale clearly tagged `POLICY_PENDING`).
+  - `COMPLETED` deducts exactly 1 session via existing idempotent `lesson:{id}:consume` ledger key.
+- **Tests executed and actual results:**
+  - `npm run db:migrate` — PASS (exit 0)
+  - `npm run typecheck` — PASS (exit 0)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **41/41 passed**: shared 10, api 29, web 2)
+  - `npm run build` — PASS (exit 0; web bundle `368.53 kB` JS / `13.66 kB` CSS)
+- **Known issues:** Phase 4 is local only (not yet pushed to GitHub). `OD-02`, `OD-03`, and `OD-15` remain pending owner confirmation.
+- **Next recommended task:** Push Phase 4 to GitHub, then start **Phase 5 — Fleet Operations**.

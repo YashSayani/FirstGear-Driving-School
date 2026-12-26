@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
+  ATTENDANCE_STATUSES,
+  LESSON_OUTCOMES,
   LESSON_STATUSES,
   PERMISSIONS,
+  SKILL_CODES,
+  SKILL_LABELS,
+  type AttendanceStatus,
   type InstructorDTO,
   type LearnerDetailDTO,
   type LearnerDTO,
   type LessonDTO,
+  type LessonOutcome,
+  type LessonRecordDTO,
   type LessonStatus,
   type PaginatedResponse,
+  type SkillCode,
   type VehicleDTO,
 } from '@firstgear/shared';
-import { AlertCircle, CalendarPlus, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, CalendarPlus, CheckCircle2, ClipboardCheck } from 'lucide-react';
 import { ApiClientError, apiRequest, formatIstDateTime } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { StatusBadge } from '../components/StatusBadge';
@@ -21,7 +29,8 @@ export function SchedulePage() {
   const canRead = hasPermission(PERMISSIONS.LESSON_READ);
   const canBook = hasPermission(PERMISSIONS.LESSON_SCHEDULE);
   const canCancel = hasPermission(PERMISSIONS.LESSON_CANCEL);
-  const canComplete = hasPermission(PERMISSIONS.LESSON_COMPLETE);
+  const canRecord = hasPermission(PERMISSIONS.ATTENDANCE_RECORD);
+  const canOverride = hasPermission(PERMISSIONS.ATTENDANCE_OVERRIDE);
 
   const [lessons, setLessons] = useState<LessonDTO[]>([]);
   const [dateFilter, setDateFilter] = useState('');
@@ -48,6 +57,20 @@ export function SchedulePage() {
   // Cancel modal
   const [cancelTarget, setCancelTarget] = useState<LessonDTO | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+
+  // Lesson Record & Skill Assessment modal (Phase 4)
+  const [recordTarget, setRecordTarget] = useState<LessonDTO | null>(null);
+  const [existingRecord, setExistingRecord] = useState<LessonRecordDTO | null>(null);
+  const [attendanceStatus, setAttendanceStatus] = useState<AttendanceStatus>('PRESENT');
+  const [outcome, setOutcome] = useState<LessonOutcome>('COMPLETED');
+  const [elapsedMinutes, setElapsedMinutes] = useState('');
+  const [topicsPractised, setTopicsPractised] = useState('');
+  const [recordNotes, setRecordNotes] = useState('');
+  const [nextSteps, setNextSteps] = useState('');
+  const [skillRatings, setSkillRatings] = useState<Partial<Record<SkillCode, number>>>({});
+  const [overrideReason, setOverrideReason] = useState('');
+  const [recordBusy, setRecordBusy] = useState(false);
+  const [recordError, setRecordError] = useState<string | null>(null);
 
   const loadLessons = useCallback(async () => {
     if (!canRead) return;
@@ -147,22 +170,83 @@ export function SchedulePage() {
     }
   };
 
-  const handleComplete = async (lesson: LessonDTO) => {
-    setError(null);
-    setFeedback(null);
+  const openRecordModal = async (lesson: LessonDTO) => {
+    setRecordTarget(lesson);
+    setExistingRecord(null);
+    setAttendanceStatus('PRESENT');
+    setOutcome(
+      lesson.status === 'NO_SHOW'
+        ? 'NO_SHOW'
+        : lesson.status === 'DISRUPTED'
+          ? 'DISRUPTED'
+          : 'COMPLETED',
+    );
+    setElapsedMinutes('');
+    setTopicsPractised('');
+    setRecordNotes('');
+    setNextSteps('');
+    setSkillRatings({});
+    setOverrideReason('');
+    setRecordError(null);
+
     try {
-      const res = await apiRequest<{ data: { deductedNow: boolean } }>(
-        `/lessons/${lesson.id}/complete`,
-        { method: 'POST', body: {} },
+      const res = await apiRequest<{ data: LessonRecordDTO | null }>(
+        `/lessons/${lesson.id}/record`,
       );
+      if (res.data) {
+        setExistingRecord(res.data);
+        setAttendanceStatus(res.data.attendanceStatus);
+        setOutcome(res.data.outcome);
+        setElapsedMinutes(res.data.elapsedMinutes !== null ? String(res.data.elapsedMinutes) : '');
+        setTopicsPractised(res.data.topicsPractised ?? '');
+        setRecordNotes(res.data.notes ?? '');
+        setNextSteps(res.data.nextSteps ?? '');
+        const map: Partial<Record<SkillCode, number>> = {};
+        for (const s of res.data.skills) map[s.skillCode] = s.rating;
+        setSkillRatings(map);
+      }
+    } catch {
+      // Allow filling new form if record wasn't loaded
+    }
+  };
+
+  const handleSaveRecord = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!recordTarget) return;
+    setRecordBusy(true);
+    setRecordError(null);
+    try {
+      const skills = Object.entries(skillRatings)
+        .filter(([, rating]) => typeof rating === 'number' && rating >= 1 && rating <= 5)
+        .map(([skillCode, rating]) => ({
+          skillCode: skillCode as SkillCode,
+          rating: rating as number,
+        }));
+
+      await apiRequest(`/lessons/${recordTarget.id}/record`, {
+        method: 'PUT',
+        body: {
+          attendanceStatus,
+          outcome,
+          ...(elapsedMinutes.trim() ? { elapsedMinutes: Number(elapsedMinutes) } : {}),
+          ...(topicsPractised.trim() ? { topicsPractised: topicsPractised.trim() } : {}),
+          ...(recordNotes.trim() ? { notes: recordNotes.trim() } : {}),
+          ...(nextSteps.trim() ? { nextSteps: nextSteps.trim() } : {}),
+          skills,
+          ...(existingRecord ? { overrideReason: overrideReason.trim() } : {}),
+        },
+      });
+      setRecordTarget(null);
       setFeedback(
-        res.data.deductedNow
-          ? 'Lesson completed and 1 practical session deducted from ledger.'
-          : 'Lesson already completed; no duplicate session deduction occurred.',
+        outcome === 'COMPLETED'
+          ? 'Lesson record saved. 1 practical session deducted once from ledger.'
+          : `Lesson recorded as ${outcome.replace(/_/g, ' ')}. No session auto-consumed (policy pending).`,
       );
       await loadLessons();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Could not complete lesson.');
+      setRecordError(err instanceof ApiClientError ? err.message : 'Could not save lesson record.');
+    } finally {
+      setRecordBusy(false);
     }
   };
 
@@ -311,13 +395,14 @@ export function SchedulePage() {
                     </td>
                     <td>
                       <div className="fg-row-actions">
-                        {isActive && canComplete && (
+                        {canRecord && l.status !== 'CANCELLED' && (isActive || canOverride) && (
                           <button
                             type="button"
                             className="fg-btn fg-btn-primary"
-                            onClick={() => void handleComplete(l)}
+                            onClick={() => void openRecordModal(l)}
                           >
-                            Complete
+                            <ClipboardCheck size={15} aria-hidden="true" />
+                            <span>{isActive ? 'Record lesson' : 'Edit record'}</span>
                           </button>
                         )}
                         {isActive && canCancel && (
@@ -462,6 +547,207 @@ export function SchedulePage() {
                 </button>
                 <button type="submit" className="fg-btn fg-btn-primary" disabled={bookingBusy}>
                   {bookingBusy ? 'Checking & booking…' : 'Confirm booking'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {recordTarget && (
+        <div
+          className="fg-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="rec-title"
+        >
+          <div className="fg-card fg-modal" style={{ maxWidth: 620 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+              <div>
+                <h2 id="rec-title" className="fg-h2">
+                  {existingRecord ? 'Override lesson record' : 'Record attendance & progress'}
+                </h2>
+                <p className="fg-small fg-muted" style={{ margin: '4px 0 12px' }}>
+                  {recordTarget.learnerName} · {formatIstDateTime(recordTarget.startsAt)}
+                </p>
+              </div>
+              <StatusBadge tone="warning" label="Scale: Policy pending (1–5)" />
+            </div>
+
+            {recordError && (
+              <div className="fg-alert fg-alert-error" role="alert">
+                <AlertCircle size={18} aria-hidden="true" />
+                <span>{recordError}</span>
+              </div>
+            )}
+
+            <form onSubmit={(e) => void handleSaveRecord(e)}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div className="fg-field">
+                  <label className="fg-label" htmlFor="rec-att">
+                    Attendance
+                  </label>
+                  <select
+                    id="rec-att"
+                    className="fg-select"
+                    value={attendanceStatus}
+                    onChange={(e) => setAttendanceStatus(e.target.value as AttendanceStatus)}
+                  >
+                    {ATTENDANCE_STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="fg-field">
+                  <label className="fg-label" htmlFor="rec-out">
+                    Lesson outcome
+                  </label>
+                  <select
+                    id="rec-out"
+                    className="fg-select"
+                    value={outcome}
+                    onChange={(e) => setOutcome(e.target.value as LessonOutcome)}
+                  >
+                    {LESSON_OUTCOMES.map((s) => (
+                      <option key={s} value={s}>
+                        {s.replace(/_/g, ' ')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {(outcome === 'NO_SHOW' || outcome === 'DISRUPTED') && (
+                <div className="fg-alert fg-alert-warning" role="status">
+                  <span className="fg-small">
+                    {outcome === 'NO_SHOW'
+                      ? 'Policy pending (OD-02): Recording No-Show does NOT automatically consume a session.'
+                      : 'Policy pending (OD-03): Disrupted lesson is saved as Pending Review and does NOT automatically consume or refund.'}
+                  </span>
+                </div>
+              )}
+
+              {outcome === 'DISRUPTED' && (
+                <div className="fg-field">
+                  <label className="fg-label" htmlFor="rec-elapsed">
+                    Elapsed minutes
+                  </label>
+                  <input
+                    id="rec-elapsed"
+                    type="number"
+                    min="0"
+                    max="240"
+                    className="fg-input"
+                    value={elapsedMinutes}
+                    onChange={(e) => setElapsedMinutes(e.target.value)}
+                  />
+                </div>
+              )}
+
+              <div className="fg-field">
+                <label className="fg-label" htmlFor="rec-topics">
+                  Topics practised
+                </label>
+                <input
+                  id="rec-topics"
+                  className="fg-input"
+                  placeholder="e.g. Clutch bite point, parallel parking, turns"
+                  value={topicsPractised}
+                  onChange={(e) => setTopicsPractised(e.target.value)}
+                />
+              </div>
+
+              <div className="fg-field">
+                <span className="fg-label">Skill ratings (1–5, optional)</span>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 8 }}>
+                  {SKILL_CODES.map((code) => (
+                    <label
+                      key={code}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        border: '1px solid var(--fg-border)',
+                        borderRadius: 8,
+                        padding: '6px 10px',
+                        fontSize: 13,
+                      }}
+                    >
+                      <span>{SKILL_LABELS[code]}</span>
+                      <select
+                        aria-label={`${SKILL_LABELS[code]} rating`}
+                        value={skillRatings[code] ?? ''}
+                        onChange={(e) =>
+                          setSkillRatings((prev) => ({
+                            ...prev,
+                            [code]: e.target.value ? Number(e.target.value) : undefined,
+                          }))
+                        }
+                        style={{ minHeight: 32, borderRadius: 6, border: '1px solid var(--fg-border)' }}
+                      >
+                        <option value="">—</option>
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <option key={n} value={n}>
+                            {n}/5
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="fg-field">
+                <label className="fg-label" htmlFor="rec-next">
+                  Recommended next steps
+                </label>
+                <input
+                  id="rec-next"
+                  className="fg-input"
+                  placeholder="e.g. Practice hill start in light traffic"
+                  value={nextSteps}
+                  onChange={(e) => setNextSteps(e.target.value)}
+                />
+              </div>
+
+              <div className="fg-field">
+                <label className="fg-label" htmlFor="rec-notes">
+                  Instructor notes
+                </label>
+                <input
+                  id="rec-notes"
+                  className="fg-input"
+                  value={recordNotes}
+                  onChange={(e) => setRecordNotes(e.target.value)}
+                />
+              </div>
+
+              {existingRecord && (
+                <div className="fg-field">
+                  <label className="fg-label" htmlFor="rec-override">
+                    Override reason (required for audit)
+                  </label>
+                  <input
+                    id="rec-override"
+                    className="fg-input"
+                    required
+                    minLength={3}
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                  />
+                </div>
+              )}
+
+              <div className="fg-row-actions" style={{ justifyContent: 'flex-end', marginTop: 16 }}>
+                <button type="button" className="fg-btn" onClick={() => setRecordTarget(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="fg-btn fg-btn-primary" disabled={recordBusy}>
+                  {recordBusy ? 'Saving…' : existingRecord ? 'Save override' : 'Save lesson record'}
                 </button>
               </div>
             </form>

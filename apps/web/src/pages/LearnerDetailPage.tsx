@@ -3,9 +3,11 @@ import { Link, useParams } from 'react-router-dom';
 import {
   DOCUMENT_TYPES,
   PERMISSIONS,
+  SKILL_LABELS,
   type CourseDTO,
   type DocumentType,
   type LearnerDetailDTO,
+  type LearnerProgressSummaryDTO,
 } from '@firstgear/shared';
 import { AlertCircle, ArrowLeft, Download, Upload } from 'lucide-react';
 import {
@@ -26,6 +28,7 @@ export function LearnerDetailPage() {
   const canVerify = hasPermission(PERMISSIONS.DOCUMENT_VERIFY);
 
   const [learner, setLearner] = useState<LearnerDetailDTO | null>(null);
+  const [progress, setProgress] = useState<LearnerProgressSummaryDTO | null>(null);
   const [courses, setCourses] = useState<CourseDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +51,10 @@ export function LearnerDetailPage() {
     try {
       const res = await apiRequest<{ data: LearnerDetailDTO }>(`/learners/${learnerId}`);
       setLearner(res.data);
+      const prog = await apiRequest<{ data: LearnerProgressSummaryDTO }>(
+        `/learners/${learnerId}/progress`,
+      ).catch(() => null);
+      if (prog) setProgress(prog.data);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to load learner profile.');
     } finally {
@@ -256,6 +263,115 @@ export function LearnerDetailPage() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+      </section>
+
+      {/* Cross-Instructor Progress & Skill Assessments (FR-LESSON-05, FR-LESSON-06) */}
+      <section className="fg-card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
+          <div>
+            <h2 className="fg-h2">Progress &amp; Skill Assessments</h2>
+            <p className="fg-small fg-muted" style={{ margin: '4px 0 0' }}>
+              Shared across assigned instructors so progress is never lost on instructor changes.
+            </p>
+          </div>
+          <StatusBadge tone="warning" label="Scale: Policy pending (1–5)" />
+        </div>
+
+        {!progress || progress.totals.recorded === 0 ? (
+          <p className="fg-muted" style={{ marginBottom: 0 }}>
+            No lesson assessments recorded yet. Record attendance and skill ratings from the Schedule
+            page.
+          </p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <StatusBadge tone="success" label={`${progress.totals.completed} Completed`} />
+              <StatusBadge tone="warning" label={`${progress.totals.noShow} No-Show`} />
+              <StatusBadge tone="danger" label={`${progress.totals.disrupted} Disrupted`} />
+            </div>
+
+            {progress.skills.length > 0 && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
+                {progress.skills.map((s) => (
+                  <div
+                    key={s.skillCode}
+                    style={{
+                      border: '1px solid var(--fg-border)',
+                      borderRadius: 8,
+                      padding: 12,
+                      background: 'var(--fg-bg)',
+                    }}
+                  >
+                    <div className="fg-small fg-muted">{s.label}</div>
+                    <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--fg-primary)' }}>
+                      {s.latestRating}/5{' '}
+                      <span className="fg-small fg-muted" style={{ fontWeight: 500 }}>
+                        (avg {s.averageRating})
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {progress.records.map((rec) => (
+                <div
+                  key={rec.id}
+                  style={{
+                    border: '1px solid var(--fg-border)',
+                    borderRadius: 8,
+                    padding: 14,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <div>
+                      <strong>{formatIstDateTime(rec.lessonStartsAt)}</strong> · {rec.instructorName}
+                      <div className="fg-small fg-muted">
+                        Attendance: {rec.attendanceStatus}
+                        {rec.elapsedMinutes !== null ? ` · ${rec.elapsedMinutes} min elapsed` : ''}
+                      </div>
+                    </div>
+                    <StatusBadge
+                      tone={
+                        rec.outcome === 'COMPLETED'
+                          ? 'success'
+                          : rec.outcome === 'DISRUPTED'
+                            ? 'danger'
+                            : 'warning'
+                      }
+                      label={rec.outcome.replace(/_/g, ' ')}
+                    />
+                  </div>
+                  {rec.topicsPractised && (
+                    <p style={{ margin: '8px 0 0' }}>
+                      <strong>Topics:</strong> {rec.topicsPractised}
+                    </p>
+                  )}
+                  {rec.nextSteps && (
+                    <p style={{ margin: '4px 0 0' }}>
+                      <strong>Next steps:</strong> {rec.nextSteps}
+                    </p>
+                  )}
+                  {rec.notes && (
+                    <p className="fg-small fg-muted" style={{ margin: '4px 0 0' }}>
+                      {rec.notes}
+                    </p>
+                  )}
+                  {rec.skills.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                      {rec.skills.map((s) => (
+                        <span key={s.skillCode} className="fg-badge fg-badge-info">
+                          {SKILL_LABELS[s.skillCode]}: {s.rating}/5
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </section>

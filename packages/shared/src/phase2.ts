@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { emailSchema, paginationQuerySchema, phoneSchema, uuidSchema } from './schemas.js';
+import {
+  emailSchema,
+  paginationQuerySchema,
+  passwordPolicySchema,
+  phoneSchema,
+  uuidSchema,
+} from './schemas.js';
 
 export const VEHICLE_CATEGORIES = ['TWO_WHEELER', 'CAR'] as const;
 export type VehicleCategory = (typeof VEHICLE_CATEGORIES)[number];
@@ -338,7 +344,36 @@ export const convertEnquirySchema = z
 
 export type ConvertEnquiryInput = z.infer<typeof convertEnquirySchema>;
 
-export const createLearnerSchema = z
+export const learnerPortalAccountSchema = z
+  .object({
+    email: emailSchema,
+    password: passwordPolicySchema,
+  })
+  .strict();
+
+export const learnerGuardianAccountSchema = z
+  .object({
+    fullName: z.string().trim().min(2, 'Enter the parent / guardian name.').max(120),
+    email: emailSchema,
+    password: passwordPolicySchema,
+    phone: phoneSchema.optional().nullable(),
+    relationship: z
+      .string()
+      .trim()
+      .min(2, 'Enter the relationship (e.g., Mother, Father, Guardian).')
+      .max(40),
+    // Conservative default per PRD §4.5 / OD-09
+    canViewPayments: z.boolean().default(false),
+    consentNotes: z
+      .string()
+      .trim()
+      .min(3, 'Record how learner/guardian consent was obtained.')
+      .max(400)
+      .default('Consent recorded during learner registration.'),
+  })
+  .strict();
+
+const createLearnerBaseSchema = z
   .object({
     fullName: z.string().trim().min(2, 'Enter the learner name.').max(120),
     phone: phoneSchema,
@@ -353,9 +388,29 @@ export const createLearnerSchema = z
   })
   .strict();
 
+export const createLearnerSchema = createLearnerBaseSchema
+  .extend({
+    portalAccount: learnerPortalAccountSchema.optional(),
+    guardianAccount: learnerGuardianAccountSchema.optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (
+      data.portalAccount &&
+      data.guardianAccount &&
+      data.portalAccount.email === data.guardianAccount.email
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['guardianAccount', 'email'],
+        message: 'Parent / guardian login email must be different from learner login email.',
+      });
+    }
+  });
+
 export type CreateLearnerInput = z.infer<typeof createLearnerSchema>;
 
-export const updateLearnerSchema = createLearnerSchema.partial().strict();
+export const updateLearnerSchema = createLearnerBaseSchema.partial().strict();
 export type UpdateLearnerInput = z.infer<typeof updateLearnerSchema>;
 
 export const createEnrolmentSchema = z

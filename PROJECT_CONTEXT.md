@@ -290,8 +290,8 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 16. Latest Completed Task
 
-- **Task ID:** `TASK-029` (2026-12-27)
-- **Summary:** Fixed **cross-user sign-out redirect leak** (Instructor on `/theory` → Sign out → Admin landed on `/theory`). Cleared `location.state.from` / `?redirect=` / `?next=`, `sessionStorage`, and `fg_lesson_draft:*` synchronously before `setSession(null)`; broadcast cross-tab logout via `localStorage` `storage` event (`fg_auth_logout_at`); restricted return-to-previous-page strictly to mid-session `401` expiry **for the exact same `userId`**; verified `fg_active_role:${userId}` isolation. Added `logout-redirect.test.tsx` (8/8 PASS). Full web checks (`typecheck`, `lint` 0 warnings, `test` 10/10, `build`) PASS.
+- **Task ID:** `TASK-035` (2026-12-27)
+- **Summary:** Allowed **Instructors** to add theory practice questions for learners (`POST /api/v1/theory/questions` and **Add question** button on [TheoryPage.tsx](file:///c:/Users/Yash%20Sayani/FirstGear/apps/web/src/pages/TheoryPage.tsx)) without granting `COURSE_MANAGE` (so course pricing and editing/deactivating existing questions remain Admin-only). Instructors can review answer keys/explanations on `GET /api/v1/theory/questions`, while answer keys stay stripped for Learners. Added `apps/api/tests/theory-instructor.integration.test.ts`. `typecheck`, `lint` (0 warnings), `theory-instructor` (`1/1` on `firstgear_test`), `web` (`18/18`), and full `build` PASS.
 
 ---
 

@@ -4,6 +4,7 @@ import {
   createTheoryQuestionSchema,
   ERROR_CODES,
   PERMISSIONS,
+  ROLES,
   submitTheoryAttemptSchema,
   updateTheoryQuestionSchema,
   uuidSchema,
@@ -14,7 +15,7 @@ import {
 } from '@firstgear/shared';
 import type { DbClient } from '../../db/index.js';
 import { learners, theoryAttempts, theoryQuestions } from '../../db/schema/index.js';
-import { AppError, notFoundError } from '../../lib/errors.js';
+import { AppError, forbiddenError, notFoundError } from '../../lib/errors.js';
 import { parseBody, parseParam } from '../../middleware/validate.js';
 import type { AuditService } from '../audit/audit.service.js';
 
@@ -40,6 +41,7 @@ export function createTheoryRouter(
           return;
         }
         const canManage = req.auth!.permissions.includes(PERMISSIONS.COURSE_MANAGE);
+        const canSeeAnswers = canManage || req.auth!.roles.includes(ROLES.INSTRUCTOR);
 
         const rows = await db
           .select()
@@ -59,7 +61,9 @@ export function createTheoryRouter(
           category: q.category as TheoryCategory,
           prompt: q.prompt,
           options: q.options,
-          ...(canManage ? { correctOptionIndex: q.correctOptionIndex, explanation: q.explanation } : {}),
+          ...(canSeeAnswers
+            ? { correctOptionIndex: q.correctOptionIndex, explanation: q.explanation }
+            : {}),
           isActive: q.isActive,
         }));
 
@@ -70,13 +74,23 @@ export function createTheoryRouter(
     },
   );
 
+  // Admin (COURSE_MANAGE) and Instructors may add practice questions for learners.
+  // Instructors do NOT receive COURSE_MANAGE so course pricing stays Admin-only.
   router.post(
     '/theory/questions',
     requireAuth,
     requireCsrf,
-    requirePermission(PERMISSIONS.COURSE_MANAGE),
     async (req, res, next) => {
       try {
+        const canAddQuestion =
+          req.auth!.permissions.includes(PERMISSIONS.COURSE_MANAGE) ||
+          req.auth!.roles.includes(ROLES.INSTRUCTOR);
+        if (!canAddQuestion) {
+          throw forbiddenError(
+            ERROR_CODES.FORBIDDEN,
+            'Only administrators and instructors can add theory questions.',
+          );
+        }
         const input = parseBody(createTheoryQuestionSchema, req);
         const branchId = req.auth!.branchIds[0];
         if (!branchId) throw new AppError(403, ERROR_CODES.FORBIDDEN, 'No active branch.');

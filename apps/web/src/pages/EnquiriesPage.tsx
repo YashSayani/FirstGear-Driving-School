@@ -97,6 +97,10 @@ export function EnquiriesPage() {
   const handleLogFollowup = async (e: FormEvent) => {
     e.preventDefault();
     if (!followupTarget) return;
+    if (fuNextDate && fuNextDate < todayIstIso()) {
+      setFormError('Next follow-up date cannot be in the past.');
+      return;
+    }
     setFuBusy(true);
     setFormError(null);
     try {
@@ -149,8 +153,14 @@ export function EnquiriesPage() {
 
   if (!canRead) return <ForbiddenPage />;
 
+  const minFollowUpDate = todayIstIso();
+
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
+    if (followUpDate && followUpDate < todayIstIso()) {
+      setFormError('Follow-up date cannot be in the past.');
+      return;
+    }
     setSubmitting(true);
     setFormError(null);
     try {
@@ -333,7 +343,11 @@ export function EnquiriesPage() {
                                 setFollowupTarget(enq);
                                 setFuOutcome('');
                                 setFuNotes('');
-                                setFuNextDate(enq.followUpDate ?? todayIstIso());
+                                setFuNextDate(
+                                  enq.followUpDate && enq.followUpDate >= minFollowUpDate
+                                    ? enq.followUpDate
+                                    : minFollowUpDate,
+                                );
                               }}
                             >
                               Follow-up
@@ -451,6 +465,7 @@ export function EnquiriesPage() {
                   id="enq-followup"
                   className="fg-input"
                   type="date"
+                  min={minFollowUpDate}
                   value={followUpDate}
                   onChange={(e) => setFollowUpDate(e.target.value)}
                 />
@@ -531,6 +546,7 @@ export function EnquiriesPage() {
                 <input
                   id="fu-date"
                   type="date"
+                  min={minFollowUpDate}
                   className="fg-input"
                   value={fuNextDate}
                   onChange={(e) => setFuNextDate(e.target.value)}

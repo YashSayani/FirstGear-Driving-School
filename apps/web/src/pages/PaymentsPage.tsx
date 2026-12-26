@@ -17,6 +17,7 @@ import {
   CalendarClock,
   ChevronDown,
   ChevronUp,
+  FileText,
   Plus,
   Printer,
   RotateCcw,
@@ -26,6 +27,7 @@ import {
 import { ApiClientError, apiRequest, formatInrPaise, formatIstDateTime, todayIstIso } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { PageHeader } from '../components/Brand';
+import { GenericReceiptModal } from '../components/GenericReceiptModal';
 import { StatusBadge } from '../components/StatusBadge';
 import { useToast } from '../components/Toast';
 import { ForbiddenPage } from './StatusPages';
@@ -145,6 +147,7 @@ export function PaymentsPage() {
 
   // Printable Receipt modal
   const [receiptInvoice, setReceiptInvoice] = useState<InvoiceSummaryDTO | null>(null);
+  const [showGenericReceipt, setShowGenericReceipt] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -585,16 +588,27 @@ export function PaymentsPage() {
 
   return (
     <div>
+      <div className="fg-payments-content">
       <PageHeader
         kicker="Finance"
         title="Payments & Billing"
         subtitle="School training charges separated from government/RTO fees, with custom installments, idempotent offline payments, and immutable refunds."
         actions={
           canRecordOffline ? (
-            <button type="button" className="fg-btn fg-btn-primary" onClick={openCreateInvoice}>
-              <Plus size={16} aria-hidden="true" />
-              <span>Create invoice</span>
-            </button>
+            <div className="fg-row-actions">
+              <button
+                type="button"
+                className="fg-btn"
+                onClick={() => setShowGenericReceipt(true)}
+              >
+                <FileText size={16} aria-hidden="true" />
+                <span>Generic receipt</span>
+              </button>
+              <button type="button" className="fg-btn fg-btn-primary" onClick={openCreateInvoice}>
+                <Plus size={16} aria-hidden="true" />
+                <span>Create invoice</span>
+              </button>
+            </div>
           ) : undefined
         }
       />
@@ -1759,6 +1773,11 @@ export function PaymentsPage() {
             </div>
           </div>
         </div>
+      )}
+      </div>
+
+      {showGenericReceipt && (
+        <GenericReceiptModal onClose={() => setShowGenericReceipt(false)} />
       )}
     </div>
   );

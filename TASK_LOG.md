@@ -909,3 +909,218 @@
   - Live interactive browser verification across real signed-in accounts (`Instructor → Admin`, `Admin → Instructor`, `Learner → Parent`, Back button, two browser tabs) was not executed in the built-in browser pane because the browser pane is signed out and passwords are not stored in chat/repo.
   - Note `logout-redirect.test.tsx` emits harmless React `act(...)` test warnings when dispatching synthetic window events directly.
 - **Next recommended task:** Verify manually in browser across accounts (and commit/push `TASK-027`–`TASK-029` when ready).
+
+---
+
+## TASK-030 — Fix Modal Focus Jumping Back to First Input While Typing
+- **Date:** 2026-12-27
+- **Task description:** Fix the bug reported in Enquiries → New Enquiry where typing into the Mobile/Phone number field wrote 1–2 digits and jumped focus back to Full name.
+- **Root cause:** In `apps/web/src/components/Modal.tsx`, the `useEffect` managing initial focus (`window.setTimeout(() => focusable?.focus(), 0)`), body scroll lock, Escape key handling, and return-focus listed `[onClose]` in its dependency array. Callers across the app (including `EnquiriesPage.tsx`) pass inline `onClose={() => setShowCreate(false)}` callbacks, so every keystroke triggered a state update, re-rendered the parent with a new `onClose` identity, re-ran the effect, and forcibly returned focus to the first focusable input (`Full name`). This affected all 14 `<Modal>` usages across 8 pages (`EnquiriesPage`, `LearnersPage`, `LearnerDetailPage`, `CoursesPage`, `VehiclesPage`, `SchedulePage`, `TheoryPage`, `CompensationPage`).
+- **Files created:**
+  - `apps/web/tests/modal-focus.test.tsx`
+- **Files modified:**
+  - `apps/web/src/components/Modal.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Implementation details:**
+  - Stored `onClose` in `onCloseRef` synced via a dedicated `useEffect`, kept the Escape `keydown` handler calling `onCloseRef.current()`, and changed the mount/unmount focus & scroll-lock effect dependencies from `[onClose]` to `[]`.
+  - Confirmed `apps/web/src/components/SideDrawer.tsx` only registers an Escape listener (no focus manipulation).
+  - Confirmed `EnquiriesPage.tsx` phone input and debounced duplicate lookup have no `autoFocus`, unstable `key`, or nested component definitions.
+- **Database changes:** None
+- **API changes:** None
+- **Security considerations:** No authorization, validation, or backend behavior changed. Escape dismiss and return-focus behavior preserved.
+- **Tests executed and actual results:**
+  - **Before fix:** `npm run test --workspace=@firstgear/web -- tests/modal-focus.test.tsx` — **FAIL** as expected (`expected <input id="t-name" value></input> to be <input id="t-phone" value="9"></input>`).
+  - **After fix:**
+    - `npm run typecheck --workspace=@firstgear/web` — **PASS** (exit 0)
+    - `npm run lint` — **PASS** (exit 0; 0 errors, 0 warnings)
+    - `npm run test --workspace=@firstgear/web` — **PASS** (**12/12**: `modal-focus.test.tsx` 2/2, `ui.test.tsx` 2/2, `logout-redirect.test.tsx` 8/8)
+    - `npm run build --workspace=@firstgear/web` — **PASS** (exit 0; `28.42 kB` CSS / `608.42 kB` JS)
+- **Known issues:**
+  - Vite emits the existing informational `>500 kB` chunk warning and two harmless `zod/v4/core` Rollup annotation notices.
+  - `logout-redirect.test.tsx` emits existing React `act(...)` test warnings on synthetic window event dispatches.
+  - Live signed-in browser check of New Enquiry was not executed inside the signed-out built-in browser pane.
+- **Next recommended task:** Verify typing a full 10-digit phone number in New Enquiry in the browser; commit and push when ready.
+
+---
+
+## TASK-031 — Block Past Follow-Up Dates in Enquiries (API + UI)
+- **Date:** 2026-12-27
+- **Task description:** Prevent users from entering a past follow-up date when creating an enquiry or logging a follow-up (and when changing `followUpDate` via `PATCH`), enforced on both server (IST) and client.
+- **Files created:**
+  - `apps/web/tests/enquiry-date.test.tsx`
+- **Files modified:**
+  - `apps/api/src/modules/enquiries/enquiries.routes.ts`
+  - `apps/api/tests/phase3.missing-features.integration.test.ts`
+  - `apps/web/src/pages/EnquiriesPage.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Implementation details:**
+  - Added `todayIstIso()` (`Asia/Kolkata`, `en-CA`) and `assertNotPastDate(...)` in `enquiries.routes.ts`.
+  - `POST /api/v1/enquiries`: rejects `followUpDate < todayIstIso()` with `400 VALIDATION_ERROR` and `fieldErrors.followUpDate`.
+  - `PATCH /api/v1/enquiries/:enquiryId`: rejects past `followUpDate` only when `input.followUpDate !== existing.followUpDate`, preserving edits to notes/status on already-overdue enquiries.
+  - `POST /api/v1/enquiries/:enquiryId/followups`: rejects `nextFollowUpDate < todayIstIso()` with `400 VALIDATION_ERROR` and `fieldErrors.nextFollowUpDate`.
+  - `EnquiriesPage.tsx`: added `min={minFollowUpDate}` (`todayIstIso()`) to `#enq-followup` and `#fu-date`, added inline submit validation keeping typed values intact, and defaulted the Log Follow-up date to today IST when an existing enquiry's `followUpDate` is overdue.
+- **Database changes:** None
+- **API changes:** Stricter server-side validation on `POST /api/v1/enquiries`, `PATCH /api/v1/enquiries/:enquiryId`, and `POST /api/v1/enquiries/:enquiryId/followups` (returns `400 VALIDATION_ERROR` with field errors).
+- **Security considerations:** Server-side IST clock enforcement prevents bypassing the UI `min` attribute via direct API calls or altered client clocks.
+- **Tests executed and actual results:**
+  - **Database used:** `firstgear_test` (`firstgear` untouched).
+  - `npm run typecheck` — **PASS** (`shared`, `api`, `web`)
+  - `npm run lint` — **PASS** (0 errors, 0 warnings)
+  - `npm run test --workspace=@firstgear/api -- tests/phase3.missing-features.integration.test.ts` — **PASS** (**5/5**)
+  - `npm run test --workspace=@firstgear/web` — **PASS** (**14/14**: `modal-focus.test.tsx` 2/2, `ui.test.tsx` 2/2, `enquiry-date.test.tsx` 2/2, `logout-redirect.test.tsx` 8/8)
+  - `npm run build` — **PASS** (`shared`, `api`, `web` `28.42 kB` CSS / `608.61 kB` JS)
+- **Known issues:**
+  - Pre-existing `logout-redirect.test.tsx` `act(...)` stderr warnings and Vite `>500 kB` / `zod/v4/core` comment notices remain unchanged.
+  - Note: first test run of `enquiry-date.test.tsx` hung due to an inline `hasPermission` mock identity in the test file itself; fixed by hoisting `mockAuth` out of `useAuth()`.
+  - Live signed-in browser check of the date picker was not executed inside the signed-out built-in browser pane.
+- **Next recommended task:** Verify the New Enquiry modal (phone typing + date picker) in the browser, then commit and push `TASK-030` and `TASK-031` when ready.
+
+---
+
+## TASK-032 — Standalone Blank/Fillable Generic Receipt Template in Payments
+- **Date:** 2026-12-27
+- **Task description:** Add a standalone blank/fillable non-ledger "Generic receipt" template accessible from the Payments header for preview or manual printing, clearly marked as a draft not saved to accounting.
+- **Files created:**
+  - `apps/web/src/components/GenericReceiptModal.tsx`
+  - `apps/web/src/utils/amountInWords.ts`
+  - `apps/web/tests/generic-receipt.test.tsx`
+- **Files modified:**
+  - `apps/web/src/pages/PaymentsPage.tsx`
+  - `apps/web/src/index.css`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Implementation details:**
+  - Added **Generic receipt** button in `PaymentsPage.tsx` header actions (gated to `canRecordOffline`, i.e., `PAYMENT_RECORD_OFFLINE` — Admin / Receptionist).
+  - Wrapped existing `PaymentsPage` content in `.fg-payments-content` and set `document.body.dataset.printReceipt = 'true'` while the modal is open so `@media print` prints only the receipt sheet without the background table.
+  - Built `GenericReceiptModal` using shared `<Modal>`, `<Brand darkSurface={false} />`, `<StatusBadge tone="warning" />`, and `PAYMENT_METHODS` from `@firstgear/shared`, strictly with design tokens (`var(--fg-*)`).
+  - Features: `Fill details` / `Print preview` tabs, `Clear to blank` button for blank paper sheets, separated School training charges and Government / RTO pass-through fees, `GST / Tax (policy pending — OD-06)`, live Indian numbering amount-in-words (`utils/amountInWords.ts`), signature lines, and explicit non-ledger disclaimer on both screen and print. Never generates fake `FG-RCP-*` receipt numbers or calls backend mutation endpoints.
+  - Validates non-negative rupee amounts inline and disables Print on invalid input.
+- **Database changes:** None
+- **API changes:** None
+- **Security considerations:** Zero ledger mutation, zero fabricated official receipt IDs, visible non-ledger warning on both UI and printed output, gated to authorized offline-payment staff (`PAYMENT_RECORD_OFFLINE`).
+- **Tests executed and actual results:**
+  - `npm run typecheck --workspace=@firstgear/web` — **PASS** (exit 0)
+  - `npm run lint` — **PASS** (0 errors, 0 warnings after extracting `amountInWords.ts`)
+  - `npm run test --workspace=@firstgear/web` — **PASS** (**17/17**: `generic-receipt.test.tsx` 3/3, `modal-focus.test.tsx` 2/2, `enquiry-date.test.tsx` 2/2, `ui.test.tsx` 2/2, `logout-redirect.test.tsx` 8/8)
+  - `npm run build --workspace=@firstgear/web` — **PASS** (exit 0; `31.11 kB` CSS / `622.25 kB` JS)
+- **Known issues:**
+  - Pre-existing `logout-redirect.test.tsx` `act(...)` stderr warnings and Vite `>500 kB` / `zod/v4/core` comment notices remain unchanged.
+  - Live browser visual/print-preview check was not run inside the signed-out built-in browser pane.
+- **Next recommended task:** Review **Generic receipt** in the browser (`http://localhost:5173/payments`), test Print preview, and commit/push `TASK-030`–`TASK-032` when ready.
+
+---
+
+## TASK-033 — Optional Learner & Parent/Guardian Login Creation on Learner Registration
+- **Date:** 2026-12-27
+- **Task description:** Allow Admin and Receptionist (`LEARNER_CREATE`) to optionally create login credentials (email ID + temporary password) for the new learner and for a linked parent/guardian while registering a new learner.
+- **Files created:**
+  - `apps/api/tests/learner-accounts.integration.test.ts`
+  - `apps/web/tests/learner-register.test.tsx`
+- **Files modified:**
+  - `packages/shared/src/phase2.ts`
+  - `apps/api/src/modules/learners/learners.routes.ts`
+  - `apps/web/src/pages/LearnersPage.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Implementation details:**
+  - Shared Zod (`phase2.ts`): added `learnerPortalAccountSchema` and `learnerGuardianAccountSchema` (`emailSchema` + `passwordPolicySchema`, `canViewPayments` defaulting to `false` per PRD §4.5 / `OD-09`), cross-field check blocking identical learner & guardian login emails, and split `createLearnerBaseSchema` so `updateLearnerSchema` (`PATCH`) never accepts account/password fields.
+  - API (`POST /api/v1/learners`): inside a single PostgreSQL transaction, optionally creates `users` + `userRoles` (strictly server-enforced `ROLES.LEARNER` / `ROLES.PARENT` — never client-supplied) + `userBranchMemberships`, sets `mustChangePassword: true`, links `learners.userId` (defaulting `learners.email` if omitted), creates `guardianLinks` with consent note and `canViewPayments`, writes non-secret audit summaries (`learner.created`, `guardian.link_created`), returns `portalAccountCreated` / `guardianAccountCreated`, and maps duplicate email conflicts (and `23505` races) to `409 DUPLICATE_RESOURCE` with atomic rollback.
+  - Web (`LearnersPage.tsx`): upgraded **Register learner** modal (`maxWidth={620}`) with toggleable **Create learner login ID & password** and **Add parent / guardian login ID & password** sections, password visibility toggles, password policy hint, consent note, `canViewPayments` unchecked by default, prefill of learner login email from learner email, client-side validation preserving entered data, credential reset on close/submit, and success toast.
+- **Database changes:** None (reused existing `users`, `users.must_change_password`, `user_roles`, `user_branch_memberships`, `learners.user_id`, and `guardian_links`).
+- **API changes:** `POST /api/v1/learners` now accepts optional `portalAccount` and `guardianAccount` objects and returns `portalAccountCreated` / `guardianAccountCreated` booleans alongside `data`.
+- **Security considerations:**
+  - Argon2id password hashing (`hashPassword`), zero plaintext passwords or hashes in responses or `audit_logs`.
+  - Server enforces `LEARNER` / `PARENT` roles strictly; role-injection rejected by strict Zod.
+  - `mustChangePassword: true` forces both new accounts to change their temporary password on first sign-in (`403 PASSWORD_CHANGE_REQUIRED` until updated).
+  - Parent `canViewPayments` defaults to `false`; access is strictly read-only.
+  - `PATCH /api/v1/learners/:id` rejects credential fields.
+  - Passwords cleared from React state on modal close/submit.
+- **Tests executed and actual results:**
+  - **Database used:** `firstgear_test` (`firstgear` untouched).
+  - `npm run build --workspace=@firstgear/shared` — **PASS**
+  - `npm run typecheck` — **PASS** (`shared`, `api`, `web`)
+  - `npm run lint` — **PASS** (0 errors, 0 warnings)
+  - `npm run test --workspace=@firstgear/api -- tests/learner-accounts.integration.test.ts` — **PASS** (**3/3**: full provisioning + forced temp-password change + parent no-payment scope + secret-free audit/response, atomic rollback on duplicate email, same-email/role-injection/PATCH rejection + backward-compatible plain learner create)
+  - `npm run test --workspace=@firstgear/web` — **PASS** (**18/18**: `learner-register.test.tsx` 1/1, `generic-receipt.test.tsx` 3/3, `modal-focus.test.tsx` 2/2, `enquiry-date.test.tsx` 2/2, `ui.test.tsx` 2/2, `logout-redirect.test.tsx` 8/8)
+  - `npm run build` — **PASS** (`shared`, `api`, `web` `31.11 kB` CSS / `630.21 kB` JS)
+- **Known issues:**
+  - Login IDs currently use email format (`users.email`), matching the existing `/api/v1/auth/login` contract.
+  - Pre-existing `logout-redirect.test.tsx` `act(...)` stderr warnings and Vite `>500 kB` / `zod/v4/core` comment notices remain unchanged.
+  - Live signed-in browser test of registering a learner with both accounts was not executed inside the signed-out built-in browser pane.
+- **Next recommended task:** Test **Register learner** with both login toggles in the browser (`http://localhost:5173/learners`), then commit and push `TASK-030`–`TASK-033` when ready.
+
+---
+
+## TASK-034 — Implement Learner Self-Booking (`DEC-006`, `FR-BOOK-06`)
+- **Date:** 2026-12-27
+- **Task description:** Implement owner-approved learner self-booking so learners can book lesson slots for themselves on their active enrolments, without granting broad staff permissions or exposing other learners' data.
+- **Files created:**
+  - `apps/web/src/components/LearnerSelfBookModal.tsx`
+  - `apps/api/tests/learner-self-booking.integration.test.ts`
+- **Files modified:**
+  - `packages/shared/src/phase3.ts` (`selfBookLessonSchema`, `SelfBookingOptionsDTO`)
+  - `apps/api/src/modules/scheduling/scheduling.routes.ts` (`GET /scheduling/self-booking-options`, `POST /lessons/self`)
+  - `apps/api/src/modules/home/home.routes.ts` (`canSelfBook: true` for enrolled learners)
+  - `apps/api/tests/role-landing.integration.test.ts` (updated `canSelfBook` assertion)
+  - `apps/web/src/pages/SchedulePage.tsx` (`Book lesson` CTA + `?book=1` deep link)
+  - `apps/web/src/pages/DashboardPage.tsx` (Learner Home `Book lesson` → `/schedule?book=1`)
+  - `DECISIONS_AND_OPEN_QUESTIONS.md` (`DEC-006`), `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None (reuses existing `lessons`, `lesson_events`, `EXCLUDE USING gist`, `entitlement_ledger`, `notifications`, `audit_logs`).
+- **API changes:**
+  - Added `GET /api/v1/scheduling/self-booking-options?date=YYYY-MM-DD` (`ROLES.LEARNER` only; returns own active enrolments/balances, qualified active instructors' names/shifts, available vehicles, branch hours/holidays/buffer, and anonymized `busySlots`).
+  - Added `POST /api/v1/lessons/self` (`ROLES.LEARNER` + CSRF; strict schema without `learnerId`/`skipEntitlementCheck`; verifies enrolment ownership; reuses `validateBookingEligibility`; `sessionConsumed: false`; emits `BOOKED` notification & `lesson.self_booked` audit entry).
+  - Updated `GET /api/v1/home/learner` to return `canSelfBook: true` when learner has an active enrolment (`false` if no enrolment).
+- **Security considerations:**
+  - `LEARNER` is **not** granted staff `LESSON_SCHEDULE`, `INSTRUCTOR_READ`, or `VEHICLE_READ`.
+  - Cross-learner IDOR blocked (`403 FORBIDDEN` when `enrolment.learnerId !== ownLearner.id`).
+  - `PARENT` remains strictly read-only (`403 FORBIDDEN` on both new endpoints).
+  - Anonymized `busySlots` expose only `{ instructorId, vehicleId, startsAt, endsAt }` (zero learner names, IDs, or notes).
+  - All scheduling protections (`BOOK-05`, `BOOK-08`, `BOOK-10..13`, `SET-01`, `EXCLUDE USING gist` `23P01` → `409`) remain enforced server-side.
+- **Tests executed and actual results:**
+  - **Database used:** `firstgear_test` (`firstgear` untouched).
+  - `npm run build --workspace=@firstgear/shared` — **PASS**
+  - `npm run typecheck` — **PASS** (`shared`, `api`, `web`)
+  - `npm run lint` — **PASS** (0 errors, 0 warnings)
+  - `npm run test --workspace=@firstgear/api` — **PASS** (**63/63**, including `learner-self-booking.integration.test.ts` 2/2 after fixing `afterAll` not to delete `lessons` referenced by `ON DELETE RESTRICT` `lesson_events`)
+  - `npm run test --workspace=@firstgear/web` — **PASS** (**18/18**)
+  - `npm run build` — **PASS** (`shared`, `api`, `web` `31.11 kB` CSS / `640.43 kB` JS)
+- **Known issues:**
+  - Self-reschedule and self-cancellation by learners are not yet enabled (still front-desk actions unless approved).
+  - Pre-existing `logout-redirect.test.tsx` `act(...)` warnings and Vite build notices remain unchanged.
+  - Live signed-in browser check of the Learner booking modal was not executed inside the signed-out built-in browser pane.
+- **Next recommended task:** Verify learner self-booking in the browser with a learner account, decide whether to also enable learner self-cancel/reschedule, and commit/push `TASK-030`–`TASK-034` when ready.
+
+---
+
+## TASK-035 — Allow Instructors to Add Theory Practice Questions
+- **Date:** 2026-12-27
+- **Task description:** Allow Instructors to add practice questions for learners in the Theory Question Bank without granting `COURSE_MANAGE` (keeping course pricing and question edit/deactivate Admin-only).
+- **Files created:**
+  - `apps/api/tests/theory-instructor.integration.test.ts`
+- **Files modified:**
+  - `apps/api/src/modules/theory/theory.routes.ts`
+  - `apps/web/src/pages/TheoryPage.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Implementation details:**
+  - `POST /api/v1/theory/questions`: accepts `COURSE_MANAGE` (Admin) **or** `ROLES.INSTRUCTOR`; rejects Learner/Parent/other roles with `403 FORBIDDEN`. Writes `theory.question_created` audit entry as before.
+  - `GET /api/v1/theory/questions`: returns `correctOptionIndex`/`explanation` to `COURSE_MANAGE` and `ROLES.INSTRUCTOR`; strips both for Learners/Parents so answer keys never leak.
+  - `PATCH /api/v1/theory/questions/:questionId` remains strictly `COURSE_MANAGE` (Admin only).
+  - `TheoryPage.tsx`: shows **Add question** button to `canManage || ROLES.INSTRUCTOR`.
+- **Database changes:** None (note: questions are branch-wide in the practice quiz; per-learner targeted assignment is not modeled).
+- **API changes:** Widened `POST /api/v1/theory/questions` and answer-key visibility on `GET /api/v1/theory/questions` to include `ROLES.INSTRUCTOR`.
+- **Security considerations:** Instructors do **not** receive `COURSE_MANAGE`, so they still cannot modify course prices, deactivate courses, or edit/deactivate existing theory questions. Learners still cannot create questions or view answer keys before grading.
+- **Tests executed and actual results:**
+  - **Database used:** `firstgear_test` (`firstgear` untouched).
+  - `npm run typecheck` — **PASS** (`shared`, `api`, `web`)
+  - `npm run lint` — **PASS** (0 errors, 0 warnings)
+  - `npm run test --workspace=@firstgear/api -- tests/theory-instructor.integration.test.ts` — **PASS** (**1/1**: Instructor adds question visible to Learner without answer key; Instructor `PATCH` -> `403`; Learner/Parent `POST` -> `403`)
+  - `npm run test --workspace=@firstgear/web` — **PASS** (**18/18**)
+  - `npm run build` — **PASS** (`shared`, `api`, `web` `31.11 kB` CSS / `640.50 kB` JS)
+- **Known issues:**
+  - Added questions go to the **branch-wide practice quiz** visible to all learners in the branch (there is no per-learner assigned-question table today).
+  - Live signed-in browser test was not executed inside the signed-out built-in browser pane.
+- **Next recommended task:** Commit and push `TASK-030`–`TASK-035` when ready; confirm whether per-learner assigned questions are ever needed beyond the branch-wide practice bank.

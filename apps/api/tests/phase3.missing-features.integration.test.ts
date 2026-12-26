@@ -501,4 +501,74 @@ describe('Phase 3 missing features integration tests (firstgear_test)', () => {
       .where(eq(lessons.learnerId, importedLearner!.id));
     expect(importedLessons).toHaveLength(0);
   });
+
+  it('Enquiries: Rejects past follow-up dates on create, follow-up, and PATCH change while allowing today or unchanged overdue', async () => {
+    const yesterday = addDaysIst(-1);
+    const today = addDaysIst(0);
+
+    // 1. Create with past date -> 400
+    const badCreate = await adminUser.agent
+      .post('/api/v1/enquiries')
+      .set('X-CSRF-Token', adminUser.csrfToken)
+      .send({
+        fullName: 'Past Date Prospect',
+        phone: '9822001122',
+        source: 'CALL',
+        followUpDate: yesterday,
+      });
+    expect(badCreate.status).toBe(400);
+    expect(badCreate.body.error.code).toBe('VALIDATION_ERROR');
+    expect(badCreate.body.error.fieldErrors?.followUpDate).toMatch(/past/i);
+
+    // 2. Create with today -> 201
+    const okCreate = await adminUser.agent
+      .post('/api/v1/enquiries')
+      .set('X-CSRF-Token', adminUser.csrfToken)
+      .send({
+        fullName: 'Today Date Prospect',
+        phone: '9822001133',
+        source: 'WALK_IN',
+        followUpDate: today,
+      });
+    expect(okCreate.status).toBe(201);
+    const createdId = okCreate.body.data.id as string;
+
+    // 3. PATCH changing followUpDate to yesterday -> 400
+    const badPatch = await adminUser.agent
+      .patch(`/api/v1/enquiries/${createdId}`)
+      .set('X-CSRF-Token', adminUser.csrfToken)
+      .send({ followUpDate: yesterday });
+    expect(badPatch.status).toBe(400);
+    expect(badPatch.body.error.code).toBe('VALIDATION_ERROR');
+
+    // 4. Follow-up with past nextFollowUpDate -> 400
+    const badFollowup = await adminUser.agent
+      .post(`/api/v1/enquiries/${createdId}/followups`)
+      .set('X-CSRF-Token', adminUser.csrfToken)
+      .send({ outcome: 'Left voicemail', nextFollowUpDate: yesterday });
+    expect(badFollowup.status).toBe(400);
+    expect(badFollowup.body.error.code).toBe('VALIDATION_ERROR');
+    expect(badFollowup.body.error.fieldErrors?.nextFollowUpDate).toMatch(/past/i);
+
+    // 5. Follow-up with today -> 201
+    const okFollowup = await adminUser.agent
+      .post(`/api/v1/enquiries/${createdId}/followups`)
+      .set('X-CSRF-Token', adminUser.csrfToken)
+      .send({ outcome: 'Requested evening callback', nextFollowUpDate: today });
+    expect(okFollowup.status).toBe(201);
+
+    // 6. Existing overdue enquiry: updating notes without changing followUpDate -> 200
+    await db
+      .update(enquiries)
+      .set({ followUpDate: yesterday })
+      .where(eq(enquiries.id, createdId));
+    const okOverdueNotes = await adminUser.agent
+      .patch(`/api/v1/enquiries/${createdId}`)
+      .set('X-CSRF-Token', adminUser.csrfToken)
+      .send({ notes: 'Follow-up pending from yesterday' });
+    expect(okOverdueNotes.status).toBe(200);
+
+    // Cleanup created test enquiry (followups cascade)
+    await db.delete(enquiries).where(eq(enquiries.id, createdId));
+  });
 });

@@ -105,3 +105,12 @@ For each decision, record:
 - **Decision and rationale:** Treat `FirstGear_Driving_School_PRD.md` (v1.0) as the current working baseline for Phase 1 technical foundation, storing undecided policies (`OD-01`–`OD-15`) in a configurable `school_settings` table rather than hardcoding them, and resolving Phase 2+ conflicts before building those slices.
 - **Approver:** Project owner
 - **Documents/code affected:** `DECISIONS_AND_OPEN_QUESTIONS.md`, `PROJECT_CONTEXT.md`, `apps/api/src/db/schema`.
+
+### DEC-006 — Learner Direct Self-Booking Approved (`FR-BOOK-06`)
+- **Date:** 2026-12-27
+- **Question/context:** `FirstGear_Driving_School_PRD.md` (`FR-BOOK-06`, P0) grants learners direct self-booking, while `RBAC_MATRIX.md` listed `Request only*`.
+- **Options considered:** (1) Keep learners request-only; (2) Grant broad `LESSON_SCHEDULE`; (3) Add strictly scoped learner-only self-booking endpoints without expanding staff permissions.
+- **Decision and rationale:** Project owner approved direct **learner self-booking** for their own active enrolments via dedicated scoped endpoints (`GET /api/v1/scheduling/self-booking-options`, `POST /api/v1/lessons/self`). Broad staff permissions (`LESSON_SCHEDULE`, `INSTRUCTOR_READ`, `VEHICLE_READ`) are **not** granted to `LEARNER`, preventing IDOR and staff/fleet/other-learner data exposure. `PARENT` remains strictly read-only. Self-cancel and self-reschedule remain front-desk actions unless separately approved.
+- **Impact on security, data, API and UI:** Reuses `validateBookingEligibility`, PostgreSQL `EXCLUDE USING gist`, server-side ownership checks, anonymized busy slots, `NOT-01` notifications, and `lesson.self_booked` audit logging. Booking alone consumes 0 sessions.
+- **Approver:** Project owner
+- **Documents/code affected:** `DECISIONS_AND_OPEN_QUESTIONS.md`, `PROJECT_CONTEXT.md`, `TASK_LOG.md`, `packages/shared/src/phase3.ts`, `apps/api/src/modules/scheduling/scheduling.routes.ts`, `apps/api/src/modules/home/home.routes.ts`, `apps/web/src/components/LearnerSelfBookModal.tsx`, `apps/web/src/pages/SchedulePage.tsx`, `apps/web/src/pages/DashboardPage.tsx`.

@@ -17,7 +17,7 @@ import {
 } from '@firstgear/shared';
 import type { DbClient } from '../../db/index.js';
 import { courses, enquiries, enquiryFollowups, learners, users } from '../../db/schema/index.js';
-import { conflictError, notFoundError } from '../../lib/errors.js';
+import { conflictError, notFoundError, validationError } from '../../lib/errors.js';
 import { parseBody, parseParam, parseQuery } from '../../middleware/validate.js';
 import type { AuditService } from '../audit/audit.service.js';
 import {
@@ -28,6 +28,23 @@ import {
 
 function normalizePhoneDigits(phone: string): string {
   return phone.replace(/\D/g, '').slice(-10);
+}
+
+function todayIstIso(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function assertNotPastDate(dateStr: string | null | undefined, field: 'followUpDate' | 'nextFollowUpDate', label: string) {
+  if (dateStr && dateStr < todayIstIso()) {
+    throw validationError(`${label} cannot be in the past.`, {
+      [field]: `${label} cannot be in the past.`,
+    });
+  }
 }
 
 export function createEnquiriesRouter(
@@ -185,6 +202,7 @@ export function createEnquiriesRouter(
     async (req, res, next) => {
       try {
         const input = parseBody(createEnquirySchema, req);
+        assertNotPastDate(input.followUpDate, 'followUpDate', 'Follow-up date');
         const branchId = req.auth!.branchIds[0];
         if (!branchId) throw notFoundError('No active branch assigned.');
 
@@ -279,6 +297,9 @@ export function createEnquiriesRouter(
             'Converted enquiries cannot be moved back to an earlier status.',
           );
         }
+        if (input.followUpDate && input.followUpDate !== existing.followUpDate) {
+          assertNotPastDate(input.followUpDate, 'followUpDate', 'Follow-up date');
+        }
 
         const [updated] = await db
           .update(enquiries)
@@ -320,6 +341,7 @@ export function createEnquiriesRouter(
       try {
         const enquiryId = parseParam(uuidSchema, req.params.enquiryId, 'enquiryId');
         const input = parseBody(createFollowupSchema, req);
+        assertNotPastDate(input.nextFollowUpDate, 'nextFollowUpDate', 'Next follow-up date');
 
         const [existing] = await db
           .select()

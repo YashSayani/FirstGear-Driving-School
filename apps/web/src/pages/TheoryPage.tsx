@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   PERMISSIONS,
+  ROLES,
   THEORY_CATEGORIES,
   type TheoryAttemptDTO,
   type TheoryCategory,
@@ -24,10 +25,11 @@ interface GradedFeedback {
 }
 
 export function TheoryPage() {
-  const { hasPermission } = useAuth();
+  const { session, hasPermission } = useAuth();
   const { pushToast } = useToast();
   const canRead = hasPermission(PERMISSIONS.COURSE_READ);
   const canManage = hasPermission(PERMISSIONS.COURSE_MANAGE);
+  const canAddQuestion = canManage || Boolean(session?.user.roles.includes(ROLES.INSTRUCTOR));
 
   const [questions, setQuestions] = useState<TheoryQuestionDTO[]>([]);
   const [attempts, setAttempts] = useState<TheoryAttemptDTO[]>([]);
@@ -155,7 +157,7 @@ export function TheoryPage() {
         title="Theory Practice Tests"
         subtitle="Practice road signs and traffic rules. Results are scored server-side and do not guarantee passing the official RTO test."
         actions={
-          canManage ? (
+          canAddQuestion ? (
             <button type="button" className="fg-btn fg-btn-primary" onClick={() => setShowAdd(true)}>
               <Plus size={16} aria-hidden="true" />
               <span>Add question</span>

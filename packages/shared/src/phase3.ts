@@ -226,4 +226,56 @@ export const listLessonsQuerySchema = paginationQuerySchema.extend({
   learnerId: uuidSchema.optional(),
 });
 
+export const selfBookLessonSchema = z
+  .object({
+    enrolmentId: uuidSchema,
+    instructorId: uuidSchema,
+    vehicleId: uuidSchema,
+    entitlementType: z.enum(['PRACTICAL', 'THEORY', 'SIMULATOR']).default('PRACTICAL'),
+    startsAt: z.string().datetime({ offset: true }),
+    pickupAddress: z.string().trim().max(400).optional().nullable(),
+    preferredInstructorNote: z.string().trim().max(120).optional().nullable(),
+    notes: z.string().trim().max(500).optional().nullable(),
+  })
+  .strict();
+
+export type SelfBookLessonInput = z.infer<typeof selfBookLessonSchema>;
+
+export interface SelfBookingOptionsDTO {
+  date: string;
+  operatingHours: { start: string; end: string; timezone: string };
+  holidays: Array<{ date: string; label: string }>;
+  pickupTravelBufferMinutes: number;
+  enrolments: Array<{
+    id: string;
+    courseName: string;
+    vehicleCategory: VehicleCategory;
+    lessonDurationMinutes: number;
+    balances: Array<{
+      entitlementType: 'PRACTICAL' | 'THEORY' | 'SIMULATOR';
+      remaining: number;
+    }>;
+  }>;
+  instructors: Array<{
+    id: string;
+    fullName: string;
+    vehicleCategories: VehicleCategory[];
+    availability: Array<{ dayOfWeek: number; startTime: string; endTime: string }>;
+  }>;
+  vehicles: Array<{
+    id: string;
+    registrationNumber: string;
+    makeModel: string;
+    vehicleCategory: VehicleCategory;
+    isGearless: boolean;
+  }>;
+  /** Anonymized conflict windows only — zero other learner data exposed. */
+  busySlots: Array<{
+    instructorId: string;
+    vehicleId: string;
+    startsAt: string;
+    endsAt: string;
+  }>;
+}
+
 export type ListLessonsQuery = z.infer<typeof listLessonsQuerySchema>;

@@ -344,11 +344,15 @@ export function DashboardPage({ mode }: { mode?: RoleCode }) {
                   Instructor: {learnerHome.nextLesson.instructorName} · Vehicle: {learnerHome.nextLesson.vehicleRegistration}
                 </p>
                 <div className="fg-row-actions">
-                  <Link to="/schedule" className="fg-btn fg-btn-primary">
+                  <Link to="/schedule" className="fg-btn">
                     <Calendar size={16} aria-hidden="true" />
                     <span>View schedule</span>
                   </Link>
-                  {!learnerHome.canSelfBook && (
+                  {learnerHome.canSelfBook ? (
+                    <Link to="/schedule?book=1" className="fg-btn fg-btn-primary">
+                      Book lesson
+                    </Link>
+                  ) : (
                     <StatusBadge tone="warning" label="Self-booking policy pending — contact front desk" />
                   )}
                 </div>
@@ -361,7 +365,12 @@ export function DashboardPage({ mode }: { mode?: RoleCode }) {
                     ? 'Pick an available time slot on the schedule.'
                     : 'Self-booking policy is pending — contact the front desk to schedule your next lesson.'}
                 </p>
-                <Link to="/schedule" className="fg-btn fg-btn-primary">Book lesson</Link>
+                <Link
+                  to={learnerHome.canSelfBook ? '/schedule?book=1' : '/schedule'}
+                  className="fg-btn fg-btn-primary"
+                >
+                  Book lesson
+                </Link>
               </section>
             )}
 

@@ -4,6 +4,7 @@ import {
   LESSON_OUTCOMES,
   LESSON_STATUSES,
   PERMISSIONS,
+  ROLES,
   SKILL_CODES,
   SKILL_LABELS,
   type AttendanceStatus,
@@ -31,6 +32,7 @@ import {
 import { ApiClientError, apiRequest, formatIstDateTime, todayIstIso } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { PageHeader } from '../components/Brand';
+import { LearnerSelfBookModal } from '../components/LearnerSelfBookModal';
 import { Modal } from '../components/Modal';
 import { SideDrawer } from '../components/SideDrawer';
 import { StatusBadge } from '../components/StatusBadge';
@@ -96,10 +98,12 @@ function toneForStatus(status: LessonStatus) {
 }
 
 export function SchedulePage() {
-  const { hasPermission } = useAuth();
+  const { session, hasPermission } = useAuth();
   const { pushToast } = useToast();
   const canRead = hasPermission(PERMISSIONS.LESSON_READ);
   const canBook = hasPermission(PERMISSIONS.LESSON_SCHEDULE);
+  const isLearnerSelfBooker =
+    Boolean(session?.user.roles.includes(ROLES.LEARNER)) && !canBook;
   const canReschedule = hasPermission(PERMISSIONS.LESSON_RESCHEDULE);
   const canCancel = hasPermission(PERMISSIONS.LESSON_CANCEL);
   const canRecord = hasPermission(PERMISSIONS.ATTENDANCE_RECORD);
@@ -118,8 +122,9 @@ export function SchedulePage() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Booking SideDrawer
+  // Booking SideDrawer (staff) / Modal (learner self-booking)
   const [showBook, setShowBook] = useState(false);
+  const [showSelfBook, setShowSelfBook] = useState(false);
   const [learners, setLearners] = useState<LearnerDTO[]>([]);
   const [selectedLearnerId, setSelectedLearnerId] = useState('');
   const [learnerEnrolments, setLearnerEnrolments] = useState<LearnerDetailDTO['enrolments']>([]);
@@ -200,6 +205,16 @@ export function SchedulePage() {
   useEffect(() => {
     void loadSchedule();
   }, [loadSchedule]);
+
+  // Deep-link from Learner Home (/schedule?book=1)
+  useEffect(() => {
+    if (!isLearnerSelfBooker) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('book') === '1') {
+      setShowSelfBook(true);
+      window.history.replaceState({}, '', '/schedule');
+    }
+  }, [isLearnerSelfBooker]);
 
   // Deep-link from Instructor "Start lesson" CTA (/schedule?lessonId=<id>&record=1)
   useEffect(() => {
@@ -595,6 +610,15 @@ export function SchedulePage() {
               type="button"
               className="fg-btn fg-btn-primary"
               onClick={() => void openBookDrawer()}
+            >
+              <CalendarPlus size={16} aria-hidden="true" />
+              <span>Book lesson</span>
+            </button>
+          ) : isLearnerSelfBooker ? (
+            <button
+              type="button"
+              className="fg-btn fg-btn-primary"
+              onClick={() => setShowSelfBook(true)}
             >
               <CalendarPlus size={16} aria-hidden="true" />
               <span>Book lesson</span>
@@ -1241,6 +1265,18 @@ export function SchedulePage() {
             </div>
           </form>
         </Modal>
+      )}
+
+      {showSelfBook && (
+        <LearnerSelfBookModal
+          onClose={() => setShowSelfBook(false)}
+          onBooked={(msg) => {
+            setShowSelfBook(false);
+            setFeedback(msg);
+            pushToast('success', msg);
+            void loadSchedule();
+          }}
+        />
       )}
     </div>
   );

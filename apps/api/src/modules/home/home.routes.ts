@@ -266,7 +266,7 @@ export function createHomeRouter(
           licenceStatus: null,
           licenceExpiryDate: null,
           licenceStepIndex: 0,
-          canSelfBook: req.auth!.permissions.includes(PERMISSIONS.LESSON_SCHEDULE),
+          canSelfBook: false,
         };
         res.status(200).json({ data: empty });
         return;
@@ -321,7 +321,9 @@ export function createHomeRouter(
         licenceStatus: rto?.licenceStatus ?? null,
         licenceExpiryDate: rto?.expiryDate ?? null,
         licenceStepIndex: mapLicenceStepIndex(rto?.licenceStatus ?? null, hasVerifiedDoc),
-        canSelfBook: req.auth!.permissions.includes(PERMISSIONS.LESSON_SCHEDULE),
+        canSelfBook:
+          (req.auth!.roles.includes(ROLES.LEARNER) && balInfo.enrolmentCount > 0) ||
+          req.auth!.permissions.includes(PERMISSIONS.LESSON_SCHEDULE),
       };
       res.status(200).json({ data });
     } catch (err) {

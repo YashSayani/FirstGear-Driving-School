@@ -3,8 +3,10 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import {
   createEnrolmentSchema,
   createLearnerSchema,
+  ERROR_CODES,
   listLearnersQuerySchema,
   PERMISSIONS,
+  ROLES,
   updateLearnerSchema,
   uuidSchema,
   type EnquiryDTO,
@@ -15,8 +17,19 @@ import {
   type VehicleCategory,
 } from '@firstgear/shared';
 import type { DbClient } from '../../db/index.js';
-import { courses, enquiries, enrolments, learners, users } from '../../db/schema/index.js';
+import {
+  courses,
+  enquiries,
+  enrolments,
+  guardianLinks,
+  learners,
+  roles,
+  userBranchMemberships,
+  userRoles,
+  users,
+} from '../../db/schema/index.js';
 import { conflictError, notFoundError } from '../../lib/errors.js';
+import { hashPassword } from '../../lib/security.js';
 import { parseBody, parseParam, parseQuery } from '../../middleware/validate.js';
 import type { AuditService } from '../audit/audit.service.js';
 import { assertLearnerAccessible, resolveAccessibleLearnerIds } from '../auth/scope.js';
@@ -163,14 +176,114 @@ export function createLearnersRouter(
         if (!branchId) throw notFoundError('No active branch assigned.');
 
         const created = await db.transaction(async (tx) => {
+          let portalUserId: string | null = null;
+          let guardianUserId: string | null = null;
+
+          // Provision optional Learner login with server-enforced LEARNER role & forced password change
+          if (input.portalAccount) {
+            const [existingUser] = await tx
+              .select({ id: users.id })
+              .from(users)
+              .where(eq(users.email, input.portalAccount.email))
+              .limit(1);
+            if (existingUser) {
+              throw conflictError(
+                ERROR_CODES.DUPLICATE_RESOURCE,
+                'A user account with this learner login email already exists.',
+              );
+            }
+            const [learnerRole] = await tx
+              .select({ id: roles.id })
+              .from(roles)
+              .where(eq(roles.code, ROLES.LEARNER))
+              .limit(1);
+            if (!learnerRole) {
+              throw new Error('LEARNER role is not configured in the database.');
+            }
+            const passwordHash = await hashPassword(input.portalAccount.password);
+            const [portalUser] = await tx
+              .insert(users)
+              .values({
+                email: input.portalAccount.email,
+                fullName: input.fullName,
+                phone: input.phone,
+                passwordHash,
+                mustChangePassword: true,
+                isActive: true,
+              })
+              .returning({ id: users.id });
+            if (!portalUser) throw new Error('Failed to create learner login account.');
+            portalUserId = portalUser.id;
+
+            await tx.insert(userRoles).values({
+              userId: portalUser.id,
+              roleId: learnerRole.id,
+              assignedByUserId: req.auth!.userId,
+            });
+            await tx.insert(userBranchMemberships).values({
+              userId: portalUser.id,
+              branchId,
+              isDefault: true,
+            });
+          }
+
+          // Provision optional Parent/Guardian login with server-enforced PARENT role & forced password change
+          if (input.guardianAccount) {
+            const [existingGuardian] = await tx
+              .select({ id: users.id })
+              .from(users)
+              .where(eq(users.email, input.guardianAccount.email))
+              .limit(1);
+            if (existingGuardian) {
+              throw conflictError(
+                ERROR_CODES.DUPLICATE_RESOURCE,
+                'A user account with this parent / guardian login email already exists.',
+              );
+            }
+            const [parentRole] = await tx
+              .select({ id: roles.id })
+              .from(roles)
+              .where(eq(roles.code, ROLES.PARENT))
+              .limit(1);
+            if (!parentRole) {
+              throw new Error('PARENT role is not configured in the database.');
+            }
+            const guardianPasswordHash = await hashPassword(input.guardianAccount.password);
+            const [guardianUser] = await tx
+              .insert(users)
+              .values({
+                email: input.guardianAccount.email,
+                fullName: input.guardianAccount.fullName,
+                phone: input.guardianAccount.phone ?? null,
+                passwordHash: guardianPasswordHash,
+                mustChangePassword: true,
+                isActive: true,
+              })
+              .returning({ id: users.id });
+            if (!guardianUser) throw new Error('Failed to create parent / guardian login account.');
+            guardianUserId = guardianUser.id;
+
+            await tx.insert(userRoles).values({
+              userId: guardianUser.id,
+              roleId: parentRole.id,
+              assignedByUserId: req.auth!.userId,
+            });
+            await tx.insert(userBranchMemberships).values({
+              userId: guardianUser.id,
+              branchId,
+              isDefault: true,
+            });
+          }
+
           const [row] = await tx
             .insert(learners)
             .values({
               branchId,
+              userId: portalUserId,
               learnerCode: generateLearnerCode(),
               fullName: input.fullName,
               phone: input.phone,
-              email: input.email ?? null,
+              email: input.email ?? input.portalAccount?.email ?? null,
               dateOfBirth: input.dateOfBirth ?? null,
               address: input.address ?? null,
               emergencyContactName: input.emergencyContactName ?? null,
@@ -183,6 +296,39 @@ export function createLearnersRouter(
             .returning();
           if (!row) throw new Error('Failed to create learner.');
 
+          if (guardianUserId && input.guardianAccount) {
+            await tx.insert(guardianLinks).values({
+              branchId,
+              learnerId: row.id,
+              guardianUserId,
+              relationship: input.guardianAccount.relationship,
+              canViewSchedule: true,
+              canViewProgress: true,
+              canViewPayments: input.guardianAccount.canViewPayments,
+              consentNotes: input.guardianAccount.consentNotes,
+              createdByUserId: req.auth!.userId,
+            });
+
+            await auditService.record(
+              {
+                branchId,
+                actorUserId: req.auth!.userId,
+                action: 'guardian.link_created',
+                targetType: 'guardian_link',
+                targetId: row.id,
+                outcome: 'SUCCESS',
+                requestId: req.requestId,
+                afterSummary: {
+                  learnerId: row.id,
+                  guardianUserId,
+                  relationship: input.guardianAccount.relationship,
+                  canViewPayments: input.guardianAccount.canViewPayments,
+                },
+              },
+              tx,
+            );
+          }
+
           await auditService.record(
             {
               branchId,
@@ -192,15 +338,41 @@ export function createLearnersRouter(
               targetId: row.id,
               outcome: 'SUCCESS',
               requestId: req.requestId,
-              afterSummary: { learnerCode: row.learnerCode },
+              afterSummary: {
+                learnerCode: row.learnerCode,
+                portalAccountCreated: Boolean(portalUserId),
+                guardianAccountCreated: Boolean(guardianUserId),
+              },
             },
             tx,
           );
-          return mapLearnerRow(row, 0);
+          return {
+            learner: mapLearnerRow(row, 0),
+            portalAccountCreated: Boolean(portalUserId),
+            guardianAccountCreated: Boolean(guardianUserId),
+          };
         });
 
-        res.status(201).json({ data: created });
+        res.status(201).json({
+          data: created.learner,
+          portalAccountCreated: created.portalAccountCreated,
+          guardianAccountCreated: created.guardianAccountCreated,
+        });
       } catch (err) {
+        const pgCode =
+          typeof err === 'object' && err !== null
+            ? ((err as { code?: string; cause?: { code?: string } }).code ??
+              (err as { cause?: { code?: string } }).cause?.code)
+            : undefined;
+        if (pgCode === '23505') {
+          next(
+            conflictError(
+              ERROR_CODES.DUPLICATE_RESOURCE,
+              'A user account with that login email already exists.',
+            ),
+          );
+          return;
+        }
         next(err);
       }
     },

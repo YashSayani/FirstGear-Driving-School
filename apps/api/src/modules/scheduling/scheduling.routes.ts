@@ -12,6 +12,7 @@ import {
   PERMISSIONS,
   rescheduleLessonSchema,
   ROLES,
+  selfBookLessonSchema,
   setAvailabilitySchema,
   UNAVAILABLE_VEHICLE_STATUSES,
   uuidSchema,
@@ -19,6 +20,7 @@ import {
   type LessonDTO,
   type LessonStatus,
   type PermissionCode,
+  type SelfBookingOptionsDTO,
   type VehicleCategory,
   type VehicleStatus,
 } from '@firstgear/shared';
@@ -730,6 +732,322 @@ export function createSchedulingRouter(
       }
     },
   );
+
+  // Scoped learner self-booking options (FR-BOOK-06 — zero other-learner or staff PII exposed)
+  router.get('/scheduling/self-booking-options', requireAuth, async (req, res, next) => {
+    try {
+      if (!req.auth!.roles.includes(ROLES.LEARNER)) {
+        throw forbiddenError(
+          ERROR_CODES.FORBIDDEN,
+          'Self-booking options are available to learners only.',
+        );
+      }
+      const rawDate = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+      const todayIst = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+      const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : todayIst;
+      const branchId = req.auth!.branchIds[0];
+      if (!branchId) throw notFoundError('No active branch assigned.');
+
+      const branchConfig = await loadBranchSchedulingSettings(db, branchId);
+      const dayStart = new Date(`${dateStr}T00:00:00+05:30`);
+      const dayEnd = new Date(`${dateStr}T23:59:59.999+05:30`);
+
+      const [ownLearner] = await db
+        .select({ id: learners.id, isActive: learners.isActive })
+        .from(learners)
+        .where(
+          and(eq(learners.userId, req.auth!.userId), eq(learners.branchId, branchId)),
+        )
+        .limit(1);
+
+      const enrolmentRows =
+        ownLearner && ownLearner.isActive
+          ? await db
+              .select({
+                id: enrolments.id,
+                courseName: enrolments.courseNameSnapshot,
+                vehicleCategory: enrolments.vehicleCategorySnapshot,
+                lessonDurationMinutes: enrolments.lessonDurationMinutesSnapshot,
+              })
+              .from(enrolments)
+              .where(
+                and(eq(enrolments.learnerId, ownLearner.id), eq(enrolments.status, 'ACTIVE')),
+              )
+              .orderBy(desc(enrolments.createdAt))
+          : [];
+
+      const enrIds = enrolmentRows.map((e) => e.id);
+      const ledgerRows =
+        enrIds.length > 0
+          ? await db
+              .select({
+                enrolmentId: entitlementLedger.enrolmentId,
+                entitlementType: entitlementLedger.entitlementType,
+                delta: entitlementLedger.delta,
+              })
+              .from(entitlementLedger)
+              .where(inArray(entitlementLedger.enrolmentId, enrIds))
+          : [];
+
+      const instRows = await db
+        .select({
+          id: instructors.id,
+          fullName: users.fullName,
+          vehicleCategories: instructors.vehicleCategories,
+        })
+        .from(instructors)
+        .innerJoin(users, eq(instructors.userId, users.id))
+        .where(
+          and(
+            eq(instructors.branchId, branchId),
+            eq(instructors.isActive, true),
+            eq(instructors.employmentStatus, 'ACTIVE'),
+          ),
+        )
+        .orderBy(asc(users.fullName));
+
+      const instIds = instRows.map((i) => i.id);
+      const availRows =
+        instIds.length > 0
+          ? await db
+              .select({
+                instructorId: instructorAvailability.instructorId,
+                dayOfWeek: instructorAvailability.dayOfWeek,
+                startTime: instructorAvailability.startTime,
+                endTime: instructorAvailability.endTime,
+              })
+              .from(instructorAvailability)
+              .where(inArray(instructorAvailability.instructorId, instIds))
+          : [];
+
+      const activeVehRows = await db
+        .select({
+          id: vehicles.id,
+          registrationNumber: vehicles.registrationNumber,
+          makeModel: vehicles.makeModel,
+          vehicleCategory: vehicles.vehicleCategory,
+          isGearless: vehicles.isGearless,
+          status: vehicles.status,
+        })
+        .from(vehicles)
+        .where(and(eq(vehicles.branchId, branchId), eq(vehicles.isActive, true)))
+        .orderBy(asc(vehicles.registrationNumber));
+
+      // Anonymized busy intervals only (no learner names, IDs, or notes!)
+      const busyRows = await db
+        .select({
+          instructorId: lessons.instructorId,
+          vehicleId: lessons.vehicleId,
+          startsAt: lessons.startsAt,
+          endsAt: lessons.endsAt,
+        })
+        .from(lessons)
+        .where(
+          and(
+            eq(lessons.branchId, branchId),
+            inArray(lessons.status, [...ACTIVE_BLOCKING_LESSON_STATUSES]),
+            lt(lessons.startsAt, dayEnd),
+            gt(lessons.endsAt, dayStart),
+          ),
+        );
+
+      const allowedTypes = ['PRACTICAL', 'THEORY', 'SIMULATOR'] as const;
+      const balanceByEnr = new Map<string, Map<string, number>>();
+      for (const r of ledgerRows) {
+        const inner = balanceByEnr.get(r.enrolmentId) ?? new Map<string, number>();
+        inner.set(r.entitlementType, (inner.get(r.entitlementType) ?? 0) + r.delta);
+        balanceByEnr.set(r.enrolmentId, inner);
+      }
+
+      const payload: SelfBookingOptionsDTO = {
+        date: dateStr,
+        operatingHours: branchConfig.operatingHours,
+        holidays: branchConfig.holidays,
+        pickupTravelBufferMinutes: branchConfig.pickupTravelBufferMinutes,
+        enrolments: enrolmentRows.map((e) => {
+          const inner = balanceByEnr.get(e.id) ?? new Map<string, number>();
+          return {
+            id: e.id,
+            courseName: e.courseName,
+            vehicleCategory: e.vehicleCategory as VehicleCategory,
+            lessonDurationMinutes: e.lessonDurationMinutes,
+            balances: allowedTypes.map((entitlementType) => ({
+              entitlementType,
+              remaining: Math.max(0, inner.get(entitlementType) ?? 0),
+            })),
+          };
+        }),
+        instructors: instRows.map((i) => ({
+          id: i.id,
+          fullName: i.fullName,
+          vehicleCategories: i.vehicleCategories as VehicleCategory[],
+          availability: availRows
+            .filter((a) => a.instructorId === i.id)
+            .map((a) => ({
+              dayOfWeek: a.dayOfWeek,
+              startTime: a.startTime,
+              endTime: a.endTime,
+            })),
+        })),
+        vehicles: activeVehRows
+          .filter((v) => !UNAVAILABLE_VEHICLE_STATUSES.includes(v.status as VehicleStatus))
+          .map((v) => ({
+            id: v.id,
+            registrationNumber: v.registrationNumber,
+            makeModel: v.makeModel,
+            vehicleCategory: v.vehicleCategory as VehicleCategory,
+            isGearless: v.isGearless,
+          })),
+        busySlots: busyRows.map((b) => ({
+          instructorId: b.instructorId,
+          vehicleId: b.vehicleId,
+          startsAt: b.startsAt.toISOString(),
+          endsAt: b.endsAt.toISOString(),
+        })),
+      };
+
+      res.status(200).json({ data: payload });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Learner self-booking endpoint (FR-BOOK-06 — owner approved 2026-12-27).
+  // Strictly scoped to own active enrolment; PARENT and other roles denied.
+  router.post('/lessons/self', requireAuth, requireCsrf, async (req, res, next) => {
+    try {
+      if (!req.auth!.roles.includes(ROLES.LEARNER)) {
+        throw forbiddenError(
+          ERROR_CODES.FORBIDDEN,
+          'Only learners can book a lesson for themselves here.',
+        );
+      }
+      const input = parseBody(selfBookLessonSchema, req);
+      const startsAt = new Date(input.startsAt);
+
+      const created = await db.transaction(async (tx) => {
+        const [ownLearner] = await tx
+          .select({ id: learners.id, branchId: learners.branchId })
+          .from(learners)
+          .where(
+            and(
+              eq(learners.userId, req.auth!.userId),
+              inArray(learners.branchId, req.auth!.branchIds),
+            ),
+          )
+          .limit(1);
+        if (!ownLearner) {
+          throw forbiddenError(
+            ERROR_CODES.FORBIDDEN,
+            'No learner profile is linked to your account.',
+          );
+        }
+
+        const [targetEnrolment] = await tx
+          .select({ id: enrolments.id, learnerId: enrolments.learnerId })
+          .from(enrolments)
+          .where(
+            and(
+              eq(enrolments.id, input.enrolmentId),
+              inArray(enrolments.branchId, req.auth!.branchIds),
+            ),
+          )
+          .limit(1);
+        if (!targetEnrolment || targetEnrolment.learnerId !== ownLearner.id) {
+          throw forbiddenError(
+            ERROR_CODES.FORBIDDEN,
+            'You can only book lessons on your own active enrolment.',
+          );
+        }
+
+        const { enrolment, learner, instructor, vehicle, endsAt } =
+          await validateBookingEligibility(tx, {
+            branchIds: req.auth!.branchIds,
+            enrolmentId: input.enrolmentId,
+            instructorId: input.instructorId,
+            vehicleId: input.vehicleId,
+            entitlementType: input.entitlementType,
+            startsAt,
+            skipEntitlementCheck: false,
+          });
+
+        const [lesson] = await tx
+          .insert(lessons)
+          .values({
+            branchId: enrolment.branchId,
+            enrolmentId: enrolment.id,
+            learnerId: learner.id,
+            instructorId: instructor.id,
+            vehicleId: vehicle.id,
+            entitlementType: input.entitlementType,
+            startsAt,
+            endsAt,
+            status: 'SCHEDULED',
+            pickupAddress: input.pickupAddress ?? learner.pickupAddress ?? null,
+            preferredInstructorNote: input.preferredInstructorNote ?? null,
+            notes: input.notes ?? null,
+            sessionConsumed: false,
+            createdByUserId: req.auth!.userId,
+          })
+          .returning();
+
+        await tx.insert(lessonEvents).values({
+          lessonId: lesson!.id,
+          action: 'BOOKED',
+          actorUserId: req.auth!.userId,
+        });
+
+        await emitLessonLifecycleNotifications(tx, {
+          action: 'BOOKED',
+          branchId: enrolment.branchId,
+          lessonId: lesson!.id,
+          learnerId: learner.id,
+          instructorIds: [instructor.id],
+          startsAt,
+        });
+
+        await auditService.record(
+          {
+            branchId: enrolment.branchId,
+            actorUserId: req.auth!.userId,
+            action: 'lesson.self_booked',
+            targetType: 'lesson',
+            targetId: lesson!.id,
+            outcome: 'SUCCESS',
+            requestId: req.requestId,
+            afterSummary: {
+              learnerId: learner.id,
+              instructorId: instructor.id,
+              vehicleId: vehicle.id,
+              startsAt: startsAt.toISOString(),
+              endsAt: endsAt.toISOString(),
+            },
+          },
+          tx,
+        );
+
+        return lesson!;
+      });
+
+      res.status(201).json({
+        data: {
+          ...created,
+          startsAt: created.startsAt.toISOString(),
+          endsAt: created.endsAt.toISOString(),
+          cancelledAt: null,
+          createdAt: created.createdAt.toISOString(),
+          updatedAt: created.updatedAt.toISOString(),
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.post(
     '/lessons/:lessonId/reschedule',

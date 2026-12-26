@@ -452,12 +452,13 @@ describe('Role landing screens, multi-role & forced temp password (firstgear_tes
     expect(res1.body.data.pendingDocumentsCount).toBe(1);
     expect(res1.body.data.outstandingBalancePaise).toBe(500000);
     expect(res1.body.data.licenceStatus).toBe('ISSUED');
-    expect(res1.body.data.canSelfBook).toBe(false);
+    expect(res1.body.data.canSelfBook).toBe(true);
 
     const newLrn = await loginAs('learner2@rl.test');
     const res2 = await newLrn.agent.get('/api/v1/home/learner');
     expect(res2.status).toBe(200);
     expect(res2.body.data.enrolled).toBe(false);
+    expect(res2.body.data.canSelfBook).toBe(false);
   });
 
   it('enforces parent child picker, consent-gated payments, private notes stripping, and revoked state', async () => {

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -12,13 +13,32 @@ import {
   Wallet,
   Zap,
 } from 'lucide-react';
-import { PERMISSIONS, ROLE_DISPLAY_NAMES } from '@firstgear/shared';
+import { PERMISSIONS, ROLE_DISPLAY_NAMES, type DashboardOverviewDTO } from '@firstgear/shared';
+import { apiRequest, formatInrPaise } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { PageHeader, RoadArt } from '../components/Brand';
 import { StatusBadge } from '../components/StatusBadge';
 
 export function DashboardPage() {
   const { session, hasPermission } = useAuth();
+  const canViewReports = hasPermission(PERMISSIONS.REPORT_VIEW);
+  const [overview, setOverview] = useState<DashboardOverviewDTO | null>(null);
+
+  useEffect(() => {
+    if (!canViewReports) return;
+    let active = true;
+    void apiRequest<{ data: DashboardOverviewDTO }>('/reports/overview')
+      .then((res) => {
+        if (active) setOverview(res.data);
+      })
+      .catch(() => {
+        if (active) setOverview(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canViewReports]);
+
   if (!session) return null;
 
   const primaryRole = session.user.roles[0];
@@ -114,7 +134,7 @@ export function DashboardPage() {
         kicker={`${roleLabel} workspace`}
         title={`Welcome, ${session.user.fullName}`}
         subtitle={`${session.branches.map((b) => b.name).join(', ') || 'No active branch'} · Pune, Maharashtra (IST)`}
-        actions={<StatusBadge tone="info" label="Phase 7: Extended Modules" />}
+        actions={<StatusBadge tone="success" label="All Core Modules Active" />}
       />
 
       <section className="fg-hero-banner">
@@ -131,6 +151,59 @@ export function DashboardPage() {
           PostgreSQL constraints, role-based access, and immutable audit logs.
         </p>
       </section>
+
+      {overview && (
+        <div
+          className="fg-grid-cards"
+          style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', marginBottom: 24 }}
+        >
+          <div className="fg-card">
+            <div className="fg-small fg-muted">Lessons today</div>
+            <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>
+              {overview.operations.lessonsToday}
+            </div>
+            <div className="fg-small fg-muted">
+              {overview.operations.upcomingLessons} upcoming
+            </div>
+          </div>
+          <div className="fg-card">
+            <div className="fg-small fg-muted">Pending enquiries</div>
+            <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>
+              {overview.operations.pendingEnquiries}
+            </div>
+            <div className="fg-small fg-muted">
+              {overview.operations.activeLearners} active learners
+            </div>
+          </div>
+          <div className="fg-card">
+            <div className="fg-small fg-muted">Unavailable vehicles</div>
+            <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>
+              {overview.operations.unavailableVehicles} / {overview.operations.totalVehicles}
+            </div>
+            <div className="fg-small fg-muted">
+              {overview.operations.activeLeavesToday} instructor leave(s)
+            </div>
+          </div>
+          <div className="fg-card">
+            <div className="fg-small fg-muted">Net collected</div>
+            <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4, color: 'var(--fg-success)' }}>
+              {formatInrPaise(overview.finance.netCollectedPaise)}
+            </div>
+            <div className="fg-small fg-muted">
+              Billed {formatInrPaise(overview.finance.billedPaise)}
+            </div>
+          </div>
+          <div className="fg-card">
+            <div className="fg-small fg-muted">Outstanding</div>
+            <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>
+              {formatInrPaise(overview.finance.outstandingPaise)}
+            </div>
+            <div className="fg-small fg-muted">
+              {overview.finance.overdueInstallmentsCount} overdue installment(s)
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="fg-grid-cards" style={{ marginBottom: 24 }}>
         {modules.map((mod) => {
@@ -162,12 +235,13 @@ export function DashboardPage() {
 
       <div className="fg-card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-          <h2 className="fg-h2">Upcoming modules</h2>
+          <h2 className="fg-h2">Policy &amp; Launch Readiness</h2>
           <StatusBadge tone="warning" label="Policy pending (OD-01 to OD-15)" />
         </div>
         <p className="fg-muted" style={{ margin: '8px 0 0' }}>
-          Live dashboard KPIs, safe CSV/PDF report exports, E2E verification, backup/restore drill,
-          and deployment hardening are scheduled for Phase 8.
+          All core operational modules, live KPIs, and safe CSV/PDF reports are active. Confirm
+          owner policies (GST, refunds, no-show, compensation, external notification providers, and
+          optional online payment gateway) before production launch.
         </p>
       </div>
     </div>

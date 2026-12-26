@@ -110,13 +110,14 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 7. API Implementation Status
 
-- **Status:** `Phases 1–7 Endpoints Implemented`
-- **Endpoints added across Phases 3–7 (`/api/v1`):**
+- **Status:** `Phases 1–8 Endpoints Implemented`
+- **Endpoints added across Phases 3–8 (`/api/v1`):**
   - Phase 3: `/vehicles` (`GET`, `POST`, `PATCH /:vehicleId/status`), `/instructors/:instructorId/availability`, `/instructors/:instructorId/leaves`, `/lessons` (`GET`, `POST`, `POST /:id/reschedule`, `POST /:id/cancel`, `POST /:id/complete`).
   - Phase 4: `GET/PUT /lessons/:lessonId/record`, `GET /learners/:learnerId/progress`.
   - Phase 5: `GET /fleet/alerts`, `GET /vehicles/:vehicleId/fleet`, `POST /vehicles/:vehicleId/{documents,maintenance,fuel,incidents,fines}`, `PATCH /traffic-fines/:fineId`.
   - Phase 6: `GET /finance/summary`, `GET/POST /invoices`, `POST /invoices/:invoiceId/installments`, `POST /installments/:installmentId/extensions`, `POST /invoices/:invoiceId/late-fees`, `POST /payments`, `POST /payments/:paymentId/refunds`.
   - Phase 7: `/rto/cases`, `/rto/cases/:caseId/appointments`, `/rto/appointments/:appointmentId`, `/theory/questions`, `/theory/attempts` (server-side scoring), `/notifications`, `/notifications/outbox`, `/notifications/:id/{read,retry}`, `/compensation/{summary,rules/:instructorId,periods}`, `/learners/:learnerId/guardians`, `/guardian-links/:linkId/revoke`, and fail-closed `POST /webhooks/payments/:provider`.
+  - Phase 8: `GET /reports/overview` (`REPORT_VIEW`, live branch-scoped KPIs distinguishing billed vs. collected vs. refunded vs. outstanding) and `GET /reports/export?type=...` (`REPORT_EXPORT`, audited, CWE-1236 formula-injection-safe CSV).
 
 ---
 
@@ -126,6 +127,7 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 - **Verified source:** `FirstGear_figma/src/index.css` and `FirstGear_figma/src/App.tsx` (exact `--color-rail: #102c2e`, amber geometric `FG` SVG mark, `RoadArt` SVG, Inter `400–800`, split-screen auth, collapsible dark rail sidebar with grouped `OPERATIONS` / `MANAGEMENT` sections, amber active icons, sticky breadcrumb topbar & avatar dropdown, pill badges with icon+text, soft table headers `#f5f8f6`, `favicon.png`).
 - **Phase 6 UI added:** `PaymentsPage.tsx` (summary KPI cards, invoice list separating school charges vs. govt/RTO fees, GST `POLICY_PENDING` badge per `OD-06`, modals for invoices, idempotent offline payments, installments, extensions, manual late fees, row-locked refunds, and printable receipt).
 - **Phase 7 UI added:** `RtoPage.tsx`, `TheoryPage.tsx`, `NotificationsPage.tsx`, `CompensationPage.tsx` wired into `AppShell`, `App`, and `DashboardPage`.
+- **Phase 8 UI added:** Live KPI summary strip on `DashboardPage.tsx` (for roles with `REPORT_VIEW`) and `ReportsPage.tsx` (financial reconciliation, operational/fleet/RTO metrics, printable PDF report, and Admin-only formula-safe CSV downloads).
 - **Real data only:** Figma prototype's synthetic demo buttons and mock datasets were intentionally **not** copied into production screens; all UI views remain wired to live PostgreSQL/Express APIs with real auth/CSRF/RBAC.
 
 ---
@@ -288,18 +290,18 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 16. Latest Completed Task
 
-- **Task ID:** `TASK-015` (2026-12-26)
-- **Summary:** Implemented Phase 7 end-to-end: RTO & Learner Licence workflow (`rto_cases`, `test_appointments`), Theory Practice Tests (server-side scoring stripping answers for non-managers), Notifications inbox + deduplicated outbox (`OD-08`), Instructor Compensation (`COMPLETED` lessons only, `OD-07`, new `compensation.read`/`compensation.manage` permissions), Parent/Guardian consent links + revocation (`BR-09`, `OD-09`), fail-closed payment gateway webhook boundary + HMAC-SHA256 helper (`FR-PAY-12`), migrations `0012` & `0013` (**46 tables live**), 4 new React pages (`RtoPage`, `TheoryPage`, `NotificationsPage`, `CompensationPage`), and tests (**53/53 passed**).
+- **Task ID:** `TASK-016` (2026-12-26)
+- **Summary:** Implemented Phase 8 — Live Dashboard KPIs, Operational & Financial Reports (`GET /reports/overview`), Audited Formula-Injection-Safe CSV Exports (`GET /reports/export`, CWE-1236 protected), `ReportsPage.tsx` (with printable PDF view), live `pg_dump` backup drill (`scripts/backup-restore-check.mjs`), production `npm audit --omit=dev` review, and Phase 8 tests (**58/58 passed**).
 
 ---
 
 ## 17. Current Development Status
 
-**`Phase 7 Extended Modules Implemented & Verified on PostgreSQL 18.6 — Phases 1–6 on GitHub (a2e99b3); Phase 7 local ready for push`**
+**`All Core Phases (1–8) Implemented & Verified on PostgreSQL 18.6 — Phases 1–7 on GitHub (7fcc9cd); Phase 8 local ready for push`**
 
 ---
 
 ## 18. Recommended Next Task
 
-1. Commit and push Phase 7 to GitHub (`https://github.com/YashSayani/FirstGear-Driving-School`) after secret check (using a generic commit message).
-2. Proceed to **Phase 8 — Live Dashboard KPIs, Safe CSV/PDF Exports, E2E Verification, Backup/Restore Drill & Deployment Hardening** (and review minor existing-module UI dialogs + `zod` v4 upgrade plan).
+1. Commit and push Phase 8 to GitHub (`https://github.com/YashSayani/FirstGear-Driving-School`) after secret check (using a generic commit message).
+2. Before production launch: confirm owner decisions (`OD-01`–`OD-15`), plan the `zod` v4 major upgrade (`GHSA-mrhx-c7xc-m3w5`), add staging E2E & restore drill on a separate DB, enable Admin MFA, and configure external email/SMS/malware-scanning/payment-gateway providers if required.

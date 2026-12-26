@@ -444,3 +444,36 @@
   - `npm run build` — PASS (exit 0; web bundle `467.75 kB` JS / `13.66 kB` CSS)
 - **Known issues:** Phase 7 is local only (not yet pushed). External email/SMS/WhatsApp providers (`OD-08`), compensation policy (`OD-07`), parent consent policy (`OD-09`), and payment gateway (`FR-PAY-12`) remain intentionally disabled/pending until owner confirmation.
 - **Next recommended task:** Commit and push Phase 7 (generic commit message), then proceed to **Phase 8 — Dashboard KPIs, Safe CSV/PDF Exports, E2E Verification & Deployment Hardening**.
+
+---
+
+## TASK-016 — Phase 8 Live Dashboard KPIs, Reports, Safe CSV Exports & Backup Drill
+- **Date:** 2026-12-26
+- **Task description:** Implement Phase 8 across `packages/shared`, `apps/api`, `apps/web`, and `scripts/`: live branch-scoped operational/financial/fleet/RTO overview (`FR-REPORT-01`, `02`, `07`), audited formula-injection-safe CSV exports (CWE-1236, `FR-REPORT-08`), printable PDF report view, live Dashboard KPI strip, PostgreSQL `pg_dump` backup drill script (`scripts/backup-restore-check.mjs`), production dependency audit check, and security/unit tests.
+- **Files created:**
+  - `packages/shared`: `src/phase8.ts`, `tests/phase8.test.ts`
+  - `apps/api`: `src/modules/reports/reports.routes.ts`, `tests/reports.security.test.ts`
+  - `apps/web`: `src/pages/ReportsPage.tsx`
+  - `scripts`: `backup-restore-check.mjs`
+- **Files modified:**
+  - `packages/shared/src/index.ts`
+  - `apps/api/src/app.ts`
+  - `apps/web/src/components/AppShell.tsx`, `apps/web/src/App.tsx`, `apps/web/src/pages/DashboardPage.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None (reads live data across existing 46 PostgreSQL tables).
+- **API changes:** Added `GET /api/v1/reports/overview` (`report.view`) and `GET /api/v1/reports/export?type=...` (`report.export`).
+- **Security considerations:**
+  - `escapeCsvCell` prefixes `=`, `+`, `-`, `@`, `\t`, `\r` with `'` and applies RFC 4180 quoting (prevents spreadsheet formula injection CWE-1236).
+  - Exports require `report.export` (Admin only), set `X-Content-Type-Options: nosniff` + `Content-Disposition: attachment`, and record `report.exported` audit events.
+  - Added unauthenticated HTTP security tests for `/reports/overview`, `/reports/export`, and fail-closed `503` on `/webhooks/payments/:provider`.
+  - Backup drill reads credentials via `.env` into child-process env without logging `DATABASE_URL` or passwords, and deletes its temporary dump immediately.
+- **Tests executed and actual results:**
+  - `node scripts/backup-restore-check.mjs` — PASS (`pg_dump` succeeded against live `firstgear`; temp dump cleaned up)
+  - `npm audit --omit=dev` — 1 known HIGH advisory remains: `zod <4.6.6` (`GHSA-mrhx-c7xc-m3w5`, requires breaking v4 upgrade)
+  - `npm run typecheck` — PASS (exit 0)
+  - `npm run lint` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — PASS (exit 0; **58/58 passed**: shared 23, api 33, web 2)
+  - `npm run build` — PASS (exit 0; web bundle `477.24 kB` JS / `13.66 kB` CSS)
+- **Known issues:** Phase 8 is local only (not yet pushed). `zod` v4 upgrade, staging restore drill (`psql`), Admin MFA, external providers, malware scanning, and owner decisions `OD-01`–`OD-15` remain pre-production items.
+- **Next recommended task:** Commit and push Phase 8 (generic commit message), then work through owner sign-offs (`OD-01`–`OD-15`) and pre-production deployment hardening.

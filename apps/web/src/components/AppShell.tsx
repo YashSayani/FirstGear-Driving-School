@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Banknote,
+  BarChart3,
   Bell,
   BookCheck,
   BookOpen,
@@ -36,6 +37,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/theory': 'Theory Practice',
   '/notifications': 'Notifications',
   '/compensation': 'Compensation',
+  '/reports': 'Reports & Exports',
   '/courses': 'Courses',
   '/instructors': 'Instructors',
   '/staff': 'Staff & Roles',
@@ -135,6 +137,12 @@ export function AppShell() {
       label: 'Compensation',
       icon: Banknote,
       show: hasPermission(PERMISSIONS.COMPENSATION_READ),
+    },
+    {
+      to: '/reports',
+      label: 'Reports',
+      icon: BarChart3,
+      show: hasPermission(PERMISSIONS.REPORT_VIEW),
     },
     {
       to: '/staff',

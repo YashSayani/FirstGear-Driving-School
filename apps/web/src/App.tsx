@@ -14,6 +14,7 @@ import { LearnersPage } from './pages/LearnersPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PaymentsPage } from './pages/PaymentsPage';
+import { ReportsPage } from './pages/ReportsPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { RtoPage } from './pages/RtoPage';
 import { SchedulePage } from './pages/SchedulePage';
@@ -73,6 +74,7 @@ export function App() {
             <Route path="/theory" element={<TheoryPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/compensation" element={<CompensationPage />} />
+            <Route path="/reports" element={<ReportsPage />} />
             <Route path="/courses" element={<CoursesPage />} />
             <Route path="/instructors" element={<InstructorsPage />} />
             <Route path="/staff" element={<StaffPage />} />

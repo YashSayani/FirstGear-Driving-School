@@ -28,6 +28,7 @@ import { createInstructorsRouter } from './modules/instructors/instructors.route
 import { createLearnersRouter } from './modules/learners/learners.routes.js';
 import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
 import { createProgressRouter } from './modules/progress/progress.routes.js';
+import { createReportsRouter } from './modules/reports/reports.routes.js';
 import { createRtoRouter } from './modules/rto/rto.routes.js';
 import { createSchedulingRouter } from './modules/scheduling/scheduling.routes.js';
 import { createTheoryRouter } from './modules/theory/theory.routes.js';
@@ -236,6 +237,10 @@ export function createApp(deps: AppDependencies) {
   apiV1.use(
     '/',
     createGuardiansAndWebhooksRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
+  );
+  apiV1.use(
+    '/',
+    createReportsRouter(db, auditService, requireAuth, requirePermission),
   );
 
   app.use('/api/v1', apiV1);

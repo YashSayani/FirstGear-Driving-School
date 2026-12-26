@@ -11,6 +11,7 @@ import {
   listInvoicesQuerySchema,
   PERMISSIONS,
   recordOfflinePaymentSchema,
+  ROLES,
   uuidSchema,
   type FinanceSummaryDTO,
   type InstallmentComputedState,
@@ -35,6 +36,7 @@ import {
 import { AppError, conflictError, notFoundError } from '../../lib/errors.js';
 import { parseBody, parseParam, parseQuery } from '../../middleware/validate.js';
 import type { AuditService } from '../audit/audit.service.js';
+import { resolveAccessibleLearnerIds } from '../auth/scope.js';
 
 function todayIstIso(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -291,6 +293,28 @@ export function createFinanceRouter(
           return;
         }
 
+        const allowedLearnerIds = await resolveAccessibleLearnerIds(db, req.auth!, {
+          requireConsent: req.auth!.roles.includes(ROLES.PARENT) ? 'payments' : undefined,
+        });
+        if (allowedLearnerIds !== null && allowedLearnerIds.length === 0) {
+          res.status(200).json({
+            data: {
+              billedPaise: 0,
+              grossCollectedPaise: 0,
+              refundedPaise: 0,
+              netCollectedPaise: 0,
+              outstandingPaise: 0,
+              overdueInstallmentsCount: 0,
+              overdueAmountPaise: 0,
+              invoiceCount: 0,
+              paymentCount: 0,
+            } satisfies FinanceSummaryDTO,
+          });
+          return;
+        }
+        const sumConds = [inArray(invoices.branchId, branchIds)];
+        if (allowedLearnerIds !== null) sumConds.push(inArray(invoices.learnerId, allowedLearnerIds));
+
         const invRows = await db
           .select({
             id: invoices.id,
@@ -305,7 +329,7 @@ export function createFinanceRouter(
           })
           .from(invoices)
           .innerJoin(learners, eq(invoices.learnerId, learners.id))
-          .where(inArray(invoices.branchId, branchIds));
+          .where(and(...sumConds));
 
         const hydrated = await hydrateInvoices(db, invRows);
         let billedPaise = 0;
@@ -361,7 +385,17 @@ export function createFinanceRouter(
           res.status(200).json({ data: [] });
           return;
         }
+        const allowedLearnerIds = await resolveAccessibleLearnerIds(db, req.auth!, {
+          requireConsent: req.auth!.roles.includes(ROLES.PARENT) ? 'payments' : undefined,
+        });
+        if (allowedLearnerIds !== null && allowedLearnerIds.length === 0) {
+          res.status(200).json({ data: [] });
+          return;
+        }
         const conditions = [inArray(invoices.branchId, branchIds)];
+        if (allowedLearnerIds !== null) {
+          conditions.push(inArray(invoices.learnerId, allowedLearnerIds));
+        }
         if (query.learnerId) conditions.push(eq(invoices.learnerId, query.learnerId));
 
         const invRows = await db

@@ -25,6 +25,7 @@ import {
 import { AppError, notFoundError } from '../../lib/errors.js';
 import { parseBody, parseParam } from '../../middleware/validate.js';
 import type { AuditService } from '../audit/audit.service.js';
+import { resolveAccessibleLearnerIds } from '../auth/scope.js';
 
 function todayIstIso(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -71,6 +72,14 @@ export function createRtoRouter(
           res.status(200).json({ data: [] });
           return;
         }
+        const allowedLearnerIds = await resolveAccessibleLearnerIds(db, req.auth!);
+        if (allowedLearnerIds !== null && allowedLearnerIds.length === 0) {
+          res.status(200).json({ data: [] });
+          return;
+        }
+        const caseConds = [inArray(rtoCases.branchId, branchIds)];
+        if (allowedLearnerIds !== null) caseConds.push(inArray(rtoCases.learnerId, allowedLearnerIds));
+
         const caseRows = await db
           .select({
             id: rtoCases.id,
@@ -90,7 +99,7 @@ export function createRtoRouter(
           })
           .from(rtoCases)
           .innerJoin(learners, eq(rtoCases.learnerId, learners.id))
-          .where(inArray(rtoCases.branchId, branchIds))
+          .where(and(...caseConds))
           .orderBy(desc(rtoCases.updatedAt));
 
         const caseIds = caseRows.map((c) => c.id);

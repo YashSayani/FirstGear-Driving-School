@@ -16,6 +16,7 @@ import { AppError, notFoundError, validationError } from '../../lib/errors.js';
 import { detectAllowedMimeType, type FileStorageAdapter } from '../../lib/storage.js';
 import { parseBody, parseParam } from '../../middleware/validate.js';
 import type { AuditService } from '../audit/audit.service.js';
+import { assertLearnerAccessible } from '../auth/scope.js';
 import { assertLearnerInScope } from '../learners/learners.helpers.js';
 
 const upload = multer({
@@ -93,6 +94,7 @@ export function createDocumentsRouter(
           );
         }
 
+        await assertLearnerAccessible(db, req.auth!, learnerId);
         const learner = await assertLearnerInScope(db, learnerId, req.auth!.branchIds);
         const saved = await storage.save({
           buffer: file.buffer,
@@ -179,6 +181,7 @@ export function createDocumentsRouter(
           )
           .limit(1);
         if (!doc) throw notFoundError('Document not found.');
+        await assertLearnerAccessible(db, req.auth!, doc.learnerId);
 
         const buffer = await storage.read(doc.storageKey);
         await auditService.record({

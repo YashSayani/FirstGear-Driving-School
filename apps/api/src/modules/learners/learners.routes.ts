@@ -19,6 +19,7 @@ import { courses, enquiries, enrolments, learners, users } from '../../db/schema
 import { conflictError, notFoundError } from '../../lib/errors.js';
 import { parseBody, parseParam, parseQuery } from '../../middleware/validate.js';
 import type { AuditService } from '../audit/audit.service.js';
+import { assertLearnerAccessible, resolveAccessibleLearnerIds } from '../auth/scope.js';
 import {
   assertLearnerInScope,
   createEnrolmentWithLedgerSnapshot,
@@ -45,7 +46,13 @@ export function createLearnersRouter(
     async (req, res, next) => {
       try {
         const query = parseQuery(listLearnersQuerySchema, req);
-        const { rows, total } = await listLearnersScoped(db, req.auth!.branchIds, query);
+        const allowedLearnerIds = await resolveAccessibleLearnerIds(db, req.auth!);
+        const { rows, total } = await listLearnersScoped(
+          db,
+          req.auth!.branchIds,
+          query,
+          allowedLearnerIds,
+        );
         res.status(200).json({
           data: rows,
           pagination: {
@@ -68,6 +75,7 @@ export function createLearnersRouter(
     async (req, res, next) => {
       try {
         const learnerId = parseParam(uuidSchema, req.params.learnerId, 'learnerId');
+        await assertLearnerAccessible(db, req.auth!, learnerId);
         const learner = await assertLearnerInScope(db, learnerId, req.auth!.branchIds);
 
         const [enrolmentList, documentList, enquiryRows] = await Promise.all([

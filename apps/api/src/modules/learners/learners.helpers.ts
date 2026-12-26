@@ -242,10 +242,17 @@ export async function listLearnersScoped(
   executor: DbExecutor,
   branchIds: string[],
   query: { page: number; pageSize: number; search?: string; isActive?: boolean },
+  allowedLearnerIds?: string[] | null,
 ) {
   if (branchIds.length === 0) return { rows: [], total: 0 };
+  if (allowedLearnerIds !== undefined && allowedLearnerIds !== null && allowedLearnerIds.length === 0) {
+    return { rows: [], total: 0 };
+  }
 
   const conditions = [inArray(learners.branchId, branchIds)];
+  if (allowedLearnerIds !== undefined && allowedLearnerIds !== null) {
+    conditions.push(inArray(learners.id, allowedLearnerIds));
+  }
   if (query.isActive !== undefined) {
     conditions.push(eq(learners.isActive, query.isActive));
   }

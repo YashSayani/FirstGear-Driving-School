@@ -31,6 +31,7 @@ import {
 import { conflictError, forbiddenError, notFoundError } from '../../lib/errors.js';
 import { parseBody, parseParam } from '../../middleware/validate.js';
 import type { AuditService } from '../audit/audit.service.js';
+import { assertLearnerAccessible } from '../auth/scope.js';
 
 async function loadLessonRecordsWithSkills(
   executor: DbExecutor,
@@ -122,19 +123,26 @@ export function createProgressRouter(
           .limit(1);
         if (!lesson) throw notFoundError('Lesson not found.');
 
+        // Object-level scope: deny-by-default across Instructor, Learner & Parent
         const isStaffManager =
           req.auth!.roles.includes(ROLES.ADMIN) || req.auth!.roles.includes(ROLES.RECEPTIONIST);
-        if (!isStaffManager && req.auth!.roles.includes(ROLES.INSTRUCTOR)) {
-          const [ownInst] = await db
-            .select({ id: instructors.id })
-            .from(instructors)
-            .where(eq(instructors.userId, req.auth!.userId))
-            .limit(1);
-          if (!ownInst || lesson.instructorId !== ownInst.id) {
-            throw forbiddenError(
-              ERROR_CODES.FORBIDDEN,
-              'You can only view records for lessons assigned to you.',
-            );
+        if (!isStaffManager) {
+          if (req.auth!.roles.includes(ROLES.INSTRUCTOR)) {
+            const [ownInst] = await db
+              .select({ id: instructors.id })
+              .from(instructors)
+              .where(eq(instructors.userId, req.auth!.userId))
+              .limit(1);
+            if (!ownInst || lesson.instructorId !== ownInst.id) {
+              throw forbiddenError(
+                ERROR_CODES.FORBIDDEN,
+                'You can only view records for lessons assigned to you.',
+              );
+            }
+          } else {
+            await assertLearnerAccessible(db, req.auth!, lesson.learnerId, {
+              requireConsent: req.auth!.roles.includes(ROLES.PARENT) ? 'progress' : undefined,
+            });
           }
         }
 
@@ -416,30 +424,10 @@ export function createProgressRouter(
           .limit(1);
         if (!learner) throw notFoundError('Learner not found.');
 
-        // Object-level scope: unassigned instructors CANNOT view another instructor's learner progress
-        const isStaffManager =
-          req.auth!.roles.includes(ROLES.ADMIN) || req.auth!.roles.includes(ROLES.RECEPTIONIST);
-        if (!isStaffManager && req.auth!.roles.includes(ROLES.INSTRUCTOR)) {
-          const [ownInst] = await db
-            .select({ id: instructors.id })
-            .from(instructors)
-            .where(eq(instructors.userId, req.auth!.userId))
-            .limit(1);
-          if (!ownInst) {
-            throw forbiddenError(ERROR_CODES.FORBIDDEN, 'No instructor profile assigned.');
-          }
-          const [assignedLesson] = await db
-            .select({ id: lessons.id })
-            .from(lessons)
-            .where(and(eq(lessons.learnerId, learnerId), eq(lessons.instructorId, ownInst.id)))
-            .limit(1);
-          if (!assignedLesson) {
-            throw forbiddenError(
-              ERROR_CODES.FORBIDDEN,
-              'You can only view progress for learners assigned to you.',
-            );
-          }
-        }
+        // Object-level scope: deny-by-default across Learner, Instructor & Parent
+        await assertLearnerAccessible(db, req.auth!, learnerId, {
+          requireConsent: req.auth!.roles.includes(ROLES.PARENT) ? 'progress' : undefined,
+        });
 
         const rows = await db
           .select({

@@ -37,6 +37,7 @@ import {
 import { AppError, conflictError, forbiddenError, notFoundError } from '../../lib/errors.js';
 import { parseBody, parseParam, parseQuery } from '../../middleware/validate.js';
 import type { AuditService } from '../audit/audit.service.js';
+import { resolveAccessibleLearnerIds } from '../auth/scope.js';
 import {
   DEFAULT_CANCELLATION_THRESHOLD_HOURS,
   DEFAULT_SCHOOL_TIMEZONE,
@@ -436,23 +437,39 @@ export function createSchedulingRouter(
 
         const conditions = [inArray(lessons.branchId, branchIds)];
 
-        // Enforce instructor object-level scope (RBAC_MATRIX.md §4)
+        // Enforce instructor, learner, and parent object-level scope (RBAC_MATRIX.md §4)
         const isStaffManager =
           req.auth!.roles.includes(ROLES.ADMIN) || req.auth!.roles.includes(ROLES.RECEPTIONIST);
-        if (!isStaffManager && req.auth!.roles.includes(ROLES.INSTRUCTOR)) {
-          const [ownInst] = await db
-            .select({ id: instructors.id })
-            .from(instructors)
-            .where(eq(instructors.userId, req.auth!.userId))
-            .limit(1);
-          if (!ownInst) {
-            res.status(200).json({
-              data: [],
-              pagination: { page: query.page, pageSize: query.pageSize, total: 0, totalPages: 1 },
+        if (!isStaffManager) {
+          if (req.auth!.roles.includes(ROLES.INSTRUCTOR)) {
+            const [ownInst] = await db
+              .select({ id: instructors.id })
+              .from(instructors)
+              .where(eq(instructors.userId, req.auth!.userId))
+              .limit(1);
+            if (!ownInst) {
+              res.status(200).json({
+                data: [],
+                pagination: { page: query.page, pageSize: query.pageSize, total: 0, totalPages: 1 },
+              });
+              return;
+            }
+            conditions.push(eq(lessons.instructorId, ownInst.id));
+          } else {
+            const allowedLearnerIds = await resolveAccessibleLearnerIds(db, req.auth!, {
+              requireConsent: req.auth!.roles.includes(ROLES.PARENT) ? 'schedule' : undefined,
             });
-            return;
+            if (allowedLearnerIds !== null && allowedLearnerIds.length === 0) {
+              res.status(200).json({
+                data: [],
+                pagination: { page: query.page, pageSize: query.pageSize, total: 0, totalPages: 1 },
+              });
+              return;
+            }
+            if (allowedLearnerIds !== null) {
+              conditions.push(inArray(lessons.learnerId, allowedLearnerIds));
+            }
           }
-          conditions.push(eq(lessons.instructorId, ownInst.id));
         } else if (query.instructorId) {
           conditions.push(eq(lessons.instructorId, query.instructorId));
         }

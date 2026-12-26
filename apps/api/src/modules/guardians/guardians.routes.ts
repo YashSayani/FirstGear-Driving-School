@@ -14,6 +14,7 @@ import { AppError, notFoundError } from '../../lib/errors.js';
 import { createDisabledPaymentGatewayAdapter } from '../../lib/payment-gateway.js';
 import { parseBody, parseParam } from '../../middleware/validate.js';
 import type { AuditService } from '../audit/audit.service.js';
+import { assertLearnerAccessible } from '../auth/scope.js';
 
 export function createGuardiansAndWebhooksRouter(
   db: DbClient,
@@ -32,6 +33,7 @@ export function createGuardiansAndWebhooksRouter(
     async (req, res, next) => {
       try {
         const learnerId = parseParam(uuidSchema, req.params.learnerId, 'learnerId');
+        await assertLearnerAccessible(db, req.auth!, learnerId);
         const [learner] = await db
           .select({ id: learners.id })
           .from(learners)

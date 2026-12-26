@@ -33,7 +33,7 @@ Supporting operations include instructor availability/leave, vehicle fleet/maint
 | Architecture style | **Confirmed (DEC-004, 2026-12-26)** | Modular monolith in npm workspaces monorepo (`apps/api`, `apps/web`, `packages/shared`) |
 | API style | **Implemented (Phase 1)** | REST, versioned (`/api/v1`), JSON |
 | ORM / Query Builder / Migration tool | **Confirmed (DEC-003, 2026-12-26)** | **Drizzle ORM** (`^0.45.4`, patched for `GHSA-gpj5-g38j-94v9`) + `drizzle-kit` SQL migrations |
-| Validation library | **Confirmed (DEC-003, 2026-12-26)** | **Zod** (`^3.24.1` — note open `npm audit` advisory `GHSA-mrhx-c7xc-m3w5` fixed in Zod v4.6.6+) |
+| Validation library | **Confirmed (DEC-003, 2026-12-26)** | **Zod** (`^4.6.7` — `npm audit --omit=dev`: `0` vulnerabilities) |
 | Authentication model | **Confirmed (DEC-002, 2026-12-26)** | Server-managed PostgreSQL sessions (`HttpOnly`, `SameSite=Lax`, `Secure` in staging/prod) + HMAC-derived `X-CSRF-Token` |
 | Password hashing | **Implemented (Phase 1)** | Argon2id (`@node-rs/argon2`, 64 MiB, 3 iterations, 1 lane) |
 | Payment gateway | **Undecided** | Adapter pattern; provider not selected (deferred to Later/Optional in PRD §6.3) |
@@ -143,7 +143,7 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
   - Centralized `requireAuth`, `requireCsrf`, `requirePermission`, and `assertBranchScope` (deny-by-default).
   - Strict Zod validation rejecting unknown fields (mass-assignment protection), bounded pagination (`max 100`).
   - Helmet security headers + restrictive API CSP, CORS allowlist (never `*` with credentials), 100 KB JSON limit, auth & API rate limiters, Pino log redaction, generic `500`/login/forgot-password errors, append-only `audit_logs` DB trigger + sensitive-key summary redaction.
-- **Remaining / Open:** Admin MFA, email adapter for password-reset delivery, DPDP Act/minor learner consent & PII masking policies, upload controls (Phase 2), payment webhook controls (Phase 6/7), and **upgrading `zod` from `3.24.x` to `4.6.6+`** (to close `GHSA-mrhx-c7xc-m3w5`).
+- **Remaining / Open:** Admin MFA, email adapter for password-reset delivery, DPDP Act/minor learner consent & PII masking policies, malware scanning on uploads, and payment webhook provider configuration. (`zod` v4.6.7 upgrade completed; `npm audit --omit=dev`: `0` vulnerabilities.)
 
 ---
 
@@ -290,8 +290,8 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 16. Latest Completed Task
 
-- **Task ID:** `TASK-024` (2026-12-26)
-- **Summary:** Completed **missing features and QA verification** strictly on isolated `firstgear_test` and throwaway `firstgear_restore_check` (`firstgear` untouched). Added migration `0014_qa_missing_features.sql` (applied to `firstgear_test` only), `PROG-01` private vs. learner-visible notes (stripped server-side for Learner/Parent), `LEAD-06` trial booking without enrolment (`trialFeeStatus: 'POLICY_PENDING'`), `BOOK-14` woman-instructor preference field, `REP-03` IST date-range filter on overview & CSV export, `NFR-04` opening-balance import (`dryRun`, validation, atomic rollback), `AUTH-01` safe non-prod `seed-test-accounts.ts`, `PAR-01` live Parent read-only home, `INS-01`/`INS-02` availability & leave drawer, `LES-07` `localStorage` draft autosave, and `LES-08` gearless scooter skill filter. `NFR-03` restore drill (**46/46 tables matched, 0 mismatches**) and `NFR-02` load benchmark (**1,440 learners/enrolments, 1.33 ms list, 8.41 ms agg, 10 concurrent → 1 win / 9 `23P01`**) passed. Full suite: `typecheck`, `lint` (0 warnings), `test` (**78/78**), `build` PASS. Final QA matrix: **117 rows — 74 `PASS`, 0 `FAIL`, 17 `PARTIAL`, 26 `NOT RUN`**.
+- **Task ID:** `TASK-026` (2026-12-26)
+- **Summary:** Upgraded `zod` from `^3.24.1` to `^4.6.7` across `@firstgear/shared` and `@firstgear/api` (migrating `errorMap` → `error` in `schemas.ts` and `parseBody`/`parseQuery`/`parseParam` generics in `validate.ts`). `npm audit --omit=dev` now reports **`0` vulnerabilities**. Full suite verified: `typecheck`, `lint` (0 warnings), `test` (**78/78**), and `build` PASS.
 
 ---
 
@@ -303,6 +303,6 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 18. Recommended Next Task
 
-1. Complete owner policy decisions (`OD-01`–`OD-15`, `VEH-03`, `ENR-08`, `BOOK-09`, `CAN-06`, `CAN-07`, `PAY-09`, email provider for `AUTH-05`) before production launch.
-2. Run signed-in interactive browser QA across all 5 roles (`390`, `834`, `1440px`, keyboard-only, axe/Lighthouse, slow-network throttling) to close the remaining `26` `NOT RUN` / `17` `PARTIAL` checks.
-3. Approve applying migration `0014_qa_missing_features.sql` to `firstgear` (`npm run db:migrate`), decide on committing/pushing pending local UI/UX edits (keeping `FirstGear_figma/` untracked), and schedule the `zod` v4 major upgrade (`GHSA-mrhx-c7xc-m3w5`).
+1. Seed linked Learner & Parent test accounts if needed (`SEED_TEST_PASSWORD=... npx --workspace=@firstgear/api tsx src/db/seed-test-accounts.ts`) and sign in inside the built-in browser pane to complete the 5-role UAT (`26` `NOT RUN` / `17` `PARTIAL` checks).
+2. Lock in open owner policy decisions (`OD-01`–`OD-15`, `VEH-03`, `ENR-08`, `BOOK-09`, `CAN-06`, `CAN-07`, `PAY-09`, and email provider for `AUTH-05`).
+3. Consider route-level lazy code splitting to eliminate Vite's informational `>500 kB` chunk warning.

@@ -16,10 +16,10 @@ function formatZodErrors(error: ZodError): Record<string, string> {
   return fieldErrors;
 }
 
-export function parseBody<TOutput, TInput = unknown>(
-  schema: z.ZodType<TOutput, z.ZodTypeDef, TInput>,
+export function parseBody<TSchema extends z.ZodType>(
+  schema: TSchema,
   req: Request,
-): TOutput {
+): z.output<TSchema> {
   const result = schema.safeParse(req.body);
   if (!result.success) {
     throw validationError('Please correct the highlighted fields.', formatZodErrors(result.error));
@@ -27,10 +27,10 @@ export function parseBody<TOutput, TInput = unknown>(
   return result.data;
 }
 
-export function parseQuery<TOutput, TInput = unknown>(
-  schema: z.ZodType<TOutput, z.ZodTypeDef, TInput>,
+export function parseQuery<TSchema extends z.ZodType>(
+  schema: TSchema,
   req: Request,
-): TOutput {
+): z.output<TSchema> {
   const result = schema.safeParse(req.query);
   if (!result.success) {
     throw validationError('Invalid query parameters.', formatZodErrors(result.error));
@@ -38,11 +38,11 @@ export function parseQuery<TOutput, TInput = unknown>(
   return result.data;
 }
 
-export function parseParam<TOutput, TInput = unknown>(
-  schema: z.ZodType<TOutput, z.ZodTypeDef, TInput>,
+export function parseParam<TSchema extends z.ZodType>(
+  schema: TSchema,
   value: unknown,
   name: string,
-): TOutput {
+): z.output<TSchema> {
   const result = schema.safeParse(value);
   if (!result.success) {
     throw validationError(`Invalid ${name}.`, { [name]: result.error.issues[0]?.message ?? 'Invalid value.' });

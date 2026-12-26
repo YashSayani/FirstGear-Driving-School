@@ -72,7 +72,7 @@ export const createStaffSchema = z
     phone: phoneSchema.optional().nullable(),
     password: passwordPolicySchema,
     roleCode: z.enum(STAFF_ROLE_CODES, {
-      errorMap: () => ({ message: 'Select a valid staff role.' }),
+      error: 'Select a valid staff role.',
     }),
     branchIds: z.array(uuidSchema).min(1, 'Select at least one branch.').max(20),
   })
@@ -104,7 +104,7 @@ export type UpdateStaffStatusInput = z.infer<typeof updateStaffStatusSchema>;
 export const updateStaffRoleSchema = z
   .object({
     roleCode: z.enum(STAFF_ROLE_CODES, {
-      errorMap: () => ({ message: 'Select a valid staff role.' }),
+      error: 'Select a valid staff role.',
     }),
   })
   .strict();

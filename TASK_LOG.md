@@ -759,3 +759,47 @@
   - Earlier Dispatch Desk UI/UX edits + Phase 2/3 frontend wiring files + `PROJECT_CONTEXT.md`/`TASK_LOG.md` remain uncommitted locally (`FirstGear_figma/` untracked).
   - `zod <4.6.6` (`GHSA-mrhx-c7xc-m3w5`) still requires a breaking major upgrade to Zod v4.
 - **Next recommended task:** Sign in across all 5 roles to execute the remaining 26 `NOT RUN` browser tests, resolve owner decisions (`OD-01`–`OD-15`), apply migration `0014` to `firstgear`, and decide on committing/pushing pending UI/UX edits and commits to GitHub.
+
+---
+
+## TASK-025 — Apply Migration `0014` to Live `firstgear` Database
+- **Date:** 2026-12-26
+- **Task description:** Apply `0014_qa_missing_features.sql` to the live dev/demo PostgreSQL database `firstgear` via `npm run db:migrate`, verify all added columns/constraints and intact row counts, check live API health, and inspect production dependency advisories.
+- **Files created:** None
+- **Files modified:** `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** Applied `0014_qa_missing_features.sql` to `firstgear`. Verified `lesson_records.private_notes`, `lessons.{is_trial,enquiry_id,preferred_instructor_note}` (plus nullable `enrolment_id`/`learner_id`), `vehicles.is_gearless`, and `lessons_subject_check`. Existing counts intact (`branches=1`, `users=4`, `learners=3`, `lessons=0`, `invoices=0`, `payments=0`, `school_settings=8`).
+- **API changes:** None (`GET http://localhost:4000/api/v1/health` verified `{"status":"ok","database":"connected"}`).
+- **Security considerations:** Zero secrets printed or stored. Confirmed `firstgear` currently contains `ADMIN`, `RECEPTIONIST`, and `INSTRUCTOR` accounts only (no `LEARNER`/`PARENT` portal accounts yet).
+- **Tests executed and actual results:**
+  - `npm run db:migrate` — PASS (exit 0)
+  - `verify-firstgear-0014.mjs` — PASS (`7` columns verified, `lessonsSubjectCheckPresent: true`)
+  - `GET http://localhost:4000/api/v1/health` — PASS (`{"status":"ok","database":"connected"}`)
+- **Known issues:** `zod` major upgrade (v3 → v4) and signed-in 5-role browser UAT remain pending.
+- **Next recommended task:** Seed linked Learner/Parent test accounts if desired, run signed-in 5-role browser UAT, and upgrade `zod` to v4.
+
+---
+
+## TASK-026 — Upgrade Zod v3 to `4.6.7` (Zero Production Vulnerabilities)
+- **Date:** 2026-12-26
+- **Task description:** Upgrade `zod` from `^3.24.1` to `^4.6.7` across `packages/shared` and `apps/api` to resolve high production dependency advisory `GHSA-mrhx-c7xc-m3w5`, migrate breaking Zod v4 syntax, and verify full suite and production audit.
+- **Files created:** None
+- **Files modified:**
+  - `packages/shared/package.json`
+  - `packages/shared/src/schemas.ts` (`errorMap` → `error` on 2 `z.enum` calls)
+  - `apps/api/package.json`
+  - `apps/api/src/middleware/validate.ts` (`z.ZodType<TOutput, z.ZodTypeDef, TInput>` → `<TSchema extends z.ZodType>(...): z.output<TSchema>`)
+  - `package-lock.json`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None
+- **API changes:** None (validation behavior preserved; strict unknown-key rejection verified by HTTP tests).
+- **Security considerations:** `npm audit --omit=dev` dropped from `1` high vulnerability to **`0` vulnerabilities**.
+- **Tests executed and actual results:**
+  - `npm audit --omit=dev` — **PASS** (`found 0 vulnerabilities`)
+  - `npm run typecheck` — **PASS** (exit 0: `shared`, `api`, `web`)
+  - `npm run lint` — **PASS** (exit 0; 0 errors, 0 warnings)
+  - `npm run test` — **PASS** (**78/78**: `shared` 23/23, `api` 53/53 on `firstgear_test`, `web` 2/2)
+  - `npm run build` — **PASS** (exit 0; `web` `581.69 kB` JS / `27.94 kB` CSS)
+- **Known issues:** Vite logs two harmless Rollup `@__PURE__` annotation info notices from `zod/v4/core/*` and the informational `>500 kB` chunk warning.
+- **Next recommended task:** Complete signed-in 5-role browser UAT inside the built-in browser pane.

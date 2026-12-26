@@ -767,22 +767,66 @@ export function createFinanceRouter(
           return;
         }
 
-        const [inv] = await db
-          .select()
-          .from(invoices)
-          .where(
-            and(eq(invoices.id, input.invoiceId), inArray(invoices.branchId, req.auth!.branchIds)),
-          )
-          .limit(1);
-        if (!inv) throw notFoundError('Invoice not found.');
+        const result = await db.transaction(async (tx) => {
+          // Row lock on parent invoice serializes concurrent payments so sum never exceeds total (PAY-02)
+          const lockedResult = await tx.execute<{
+            id: string;
+            branch_id: string;
+            learner_id: string;
+            total_paise: number;
+          }>(
+            sql`SELECT id, branch_id, learner_id, total_paise FROM invoices WHERE id = ${input.invoiceId} FOR UPDATE`,
+          );
+          const lockedInvoice = lockedResult.rows[0];
+          if (!lockedInvoice || !req.auth!.branchIds.includes(lockedInvoice.branch_id)) {
+            throw notFoundError('Invoice not found.');
+          }
 
-        const created = await db.transaction(async (tx) => {
+          // Re-check idempotency key under the lock so concurrent retries deduplicate instead of failing overpayment
+          const [existingDup] = await tx
+            .select()
+            .from(payments)
+            .where(
+              and(
+                eq(payments.idempotencyKey, input.idempotencyKey),
+                inArray(payments.branchId, req.auth!.branchIds),
+              ),
+            )
+            .limit(1);
+          if (existingDup) {
+            return { payment: existingDup, deduplicated: true };
+          }
+
+          const existingPayments = await tx
+            .select({ id: payments.id, amountPaise: payments.amountPaise })
+            .from(payments)
+            .where(eq(payments.invoiceId, lockedInvoice.id));
+          const existingPaymentIds = existingPayments.map((p) => p.id);
+          const existingRefunds =
+            existingPaymentIds.length > 0
+              ? await tx
+                  .select({ amountPaise: refunds.amountPaise })
+                  .from(refunds)
+                  .where(inArray(refunds.paymentId, existingPaymentIds))
+              : [];
+          const paidPaise = existingPayments.reduce((s, p) => s + p.amountPaise, 0);
+          const refundedPaise = existingRefunds.reduce((s, r) => s + r.amountPaise, 0);
+          const netCollectedPaise = paidPaise - refundedPaise;
+          const outstandingPaise = Math.max(0, lockedInvoice.total_paise - netCollectedPaise);
+
+          if (input.amountPaise > outstandingPaise) {
+            throw conflictError(
+              ERROR_CODES.CONFLICT,
+              `Payment exceeds outstanding balance (${outstandingPaise} paise remaining).`,
+            );
+          }
+
           const [payment] = await tx
             .insert(payments)
             .values({
-              branchId: inv.branchId,
-              invoiceId: inv.id,
-              learnerId: inv.learnerId,
+              branchId: lockedInvoice.branch_id,
+              invoiceId: lockedInvoice.id,
+              learnerId: lockedInvoice.learner_id,
               receiptNumber: generateDocNumber('FG-RCP'),
               amountPaise: input.amountPaise,
               currency: 'INR',
@@ -796,7 +840,7 @@ export function createFinanceRouter(
 
           await auditService.record(
             {
-              branchId: inv.branchId,
+              branchId: lockedInvoice.branch_id,
               actorUserId: req.auth!.userId,
               action: 'payment.recorded_offline',
               targetType: 'payment',
@@ -804,7 +848,7 @@ export function createFinanceRouter(
               outcome: 'SUCCESS',
               requestId: req.requestId,
               afterSummary: {
-                invoiceId: inv.id,
+                invoiceId: lockedInvoice.id,
                 receiptNumber: payment!.receiptNumber,
                 amountPaise: input.amountPaise,
                 method: input.method,
@@ -812,10 +856,12 @@ export function createFinanceRouter(
             },
             tx,
           );
-          return payment!;
+          return { payment: payment!, deduplicated: false };
         });
 
-        res.status(201).json({ data: created, deduplicated: false });
+        res
+          .status(result.deduplicated ? 200 : 201)
+          .json({ data: result.payment, deduplicated: result.deduplicated });
       } catch (err) {
         next(err);
       }

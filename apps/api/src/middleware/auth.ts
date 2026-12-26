@@ -6,6 +6,12 @@ import { hashToken, safeEqualHex } from '../lib/security.js';
 
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+const PASSWORD_CHANGE_EXEMPT_PATHS = new Set([
+  '/api/v1/auth/me',
+  '/api/v1/auth/change-password',
+  '/api/v1/auth/logout',
+]);
+
 export function createAuthMiddleware(cookieName: string, authService: AuthService) {
   const requireAuth: RequestHandler = async (req, _res, next) => {
     try {
@@ -17,6 +23,15 @@ export function createAuthMiddleware(cookieName: string, authService: AuthServic
       const authContext = await authService.resolveSession(rawToken);
       if (!authContext) {
         throw unauthorizedError(ERROR_CODES.UNAUTHENTICATED, 'Your session has expired. Please sign in again.');
+      }
+
+      // Server-enforced forced password change for temporary passwords
+      const pathname = (req.originalUrl.split('?', 1)[0] ?? '').replace(/\/+$/, '');
+      if (authContext.user.mustChangePassword && !PASSWORD_CHANGE_EXEMPT_PATHS.has(pathname)) {
+        throw forbiddenError(
+          ERROR_CODES.PASSWORD_CHANGE_REQUIRED,
+          'You must change your temporary password before continuing.',
+        );
       }
 
       req.auth = authContext;

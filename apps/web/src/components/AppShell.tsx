@@ -27,7 +27,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { PERMISSIONS, ROLE_DISPLAY_NAMES } from '@firstgear/shared';
+import { getRoleHomePath, PERMISSIONS, ROLE_DISPLAY_NAMES } from '@firstgear/shared';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { Brand } from './Brand';
@@ -35,6 +35,11 @@ import { CommandPalette, type CommandItem } from './CommandPalette';
 
 const ROUTE_LABELS: Record<string, string> = {
   '/': 'Dashboard',
+  '/admin': 'Dispatch Desk',
+  '/desk': 'Front Desk',
+  '/instructor': 'My Schedule',
+  '/home': 'Learner Home',
+  '/parent': 'Parent Overview',
   '/enquiries': 'Enquiries',
   '/learners': 'Learners',
   '/schedule': 'Schedule',
@@ -61,11 +66,33 @@ function getInitials(fullName: string): string {
     .join('');
 }
 
+const SIDEBAR_DEFAULT_WIDTH = 244;
+const SIDEBAR_MIN_WIDTH = 180;
+const SIDEBAR_MAX_WIDTH = 400;
+const SIDEBAR_STORAGE_KEY = 'fg_sidebar_width';
+
+function clampSidebarWidth(value: number): number {
+  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(value)));
+}
+
+function loadSavedSidebarWidth(): number {
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+    if (!raw) return SIDEBAR_DEFAULT_WIDTH;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? clampSidebarWidth(parsed) : SIDEBAR_DEFAULT_WIDTH;
+  } catch {
+    return SIDEBAR_DEFAULT_WIDTH;
+  }
+}
+
 export function AppShell() {
-  const { session, hasPermission, logout } = useAuth();
+  const { session, activeRole, hasPermission, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [compact, setCompact] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => loadSavedSidebarWidth());
+  const [resizing, setResizing] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -73,6 +100,60 @@ export function AppShell() {
     typeof navigator !== 'undefined' ? !navigator.onLine : false,
   );
   const menuRef = useRef<HTMLDetailsElement>(null);
+  const widthRef = useRef(sidebarWidth);
+  widthRef.current = sidebarWidth;
+
+  const persistSidebarWidth = (next: number) => {
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (compact || e.button !== 0) return;
+    e.preventDefault();
+    setResizing(true);
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const next = clampSidebarWidth(moveEvent.clientX);
+      setSidebarWidth(next);
+    };
+
+    const onPointerUp = () => {
+      setResizing(false);
+      persistSidebarWidth(widthRef.current);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+  };
+
+  const handleResizeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (compact) return;
+    const step = e.shiftKey ? 32 : 16;
+    let next: number | null = null;
+    if (e.key === 'ArrowLeft') next = clampSidebarWidth(sidebarWidth - step);
+    else if (e.key === 'ArrowRight') next = clampSidebarWidth(sidebarWidth + step);
+    else if (e.key === 'Home') next = SIDEBAR_MIN_WIDTH;
+    else if (e.key === 'End') next = SIDEBAR_MAX_WIDTH;
+    if (next !== null) {
+      e.preventDefault();
+      setSidebarWidth(next);
+      persistSidebarWidth(next);
+    }
+  };
+
+  const handleResizeReset = () => {
+    if (compact) return;
+    setSidebarWidth(SIDEBAR_DEFAULT_WIDTH);
+    persistSidebarWidth(SIDEBAR_DEFAULT_WIDTH);
+  };
 
   // Live online/offline state banner
   useEffect(() => {
@@ -119,9 +200,11 @@ export function AppShell() {
     setMoreOpen(false);
   }, [location.pathname]);
 
+  const homePath = getRoleHomePath(activeRole ?? session?.user.roles[0] ?? null);
+
   const navGroups = useMemo(() => {
     const core = [
-      { to: '/', label: 'Dashboard', icon: LayoutDashboard, show: true },
+      { to: homePath, label: 'Home', icon: LayoutDashboard, show: true },
       {
         to: '/enquiries',
         label: 'Enquiries',
@@ -224,7 +307,7 @@ export function AppShell() {
       { label: 'Finance & Staff', items: finance },
       { label: 'System', items: system },
     ].filter((g) => g.items.length > 0);
-  }, [hasPermission]);
+  }, [hasPermission, homePath]);
 
   const commandItems = useMemo<CommandItem[]>(
     () =>
@@ -241,7 +324,7 @@ export function AppShell() {
 
   if (!session) return null;
 
-  const primaryRole = session.user.roles[0];
+  const primaryRole = activeRole ?? session.user.roles[0];
   const roleLabel = primaryRole ? ROLE_DISPLAY_NAMES[primaryRole] : 'User';
   const branchName = session.branches[0]?.name ?? 'No branch assigned';
   const initials = getInitials(session.user.fullName) || 'FG';
@@ -259,11 +342,14 @@ export function AppShell() {
   const handleLogout = async () => {
     if (menuRef.current) menuRef.current.open = false;
     await logout();
-    navigate('/login', { replace: true });
+    navigate('/login', { replace: true, state: null });
   };
 
   return (
-    <div className="fg-shell">
+    <div
+      className={`fg-shell${resizing ? ' resizing' : ''}`}
+      style={{ '--fg-sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
+    >
       <aside
         className={`fg-sidebar${compact ? ' compact' : ''}`}
         aria-label={`${roleLabel} workspace`}
@@ -312,6 +398,23 @@ export function AppShell() {
             )}
           </div>
         </div>
+
+        {!compact && (
+          <div
+            className="fg-sidebar-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            aria-valuemin={SIDEBAR_MIN_WIDTH}
+            aria-valuemax={SIDEBAR_MAX_WIDTH}
+            aria-valuenow={sidebarWidth}
+            tabIndex={0}
+            title="Drag to resize sidebar (double-click to reset)"
+            onPointerDown={handleResizePointerDown}
+            onDoubleClick={handleResizeReset}
+            onKeyDown={handleResizeKeyDown}
+          />
+        )}
       </aside>
 
       <div className={`fg-main-wrap${compact ? ' compact' : ''}`}>
@@ -394,6 +497,19 @@ export function AppShell() {
                     {roleLabel} · {branchName}
                   </div>
                 </div>
+                {session.user.roles.length > 1 && (
+                  <Link
+                    to="/choose-workspace"
+                    className="fg-btn fg-btn-ghost"
+                    style={{ width: '100%', justifyContent: 'flex-start', marginBottom: 4 }}
+                    onClick={() => {
+                      if (menuRef.current) menuRef.current.open = false;
+                    }}
+                  >
+                    <LayoutDashboard size={16} aria-hidden="true" />
+                    <span>Switch workspace</span>
+                  </Link>
+                )}
                 <button
                   type="button"
                   className="fg-btn fg-btn-ghost"

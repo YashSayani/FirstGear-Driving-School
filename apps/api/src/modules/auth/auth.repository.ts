@@ -19,6 +19,7 @@ export interface UserWithCredentials {
   fullName: string;
   phone: string | null;
   passwordHash: string;
+  mustChangePassword: boolean;
   isActive: boolean;
   lastLoginAt: Date | null;
   createdAt: Date;
@@ -102,7 +103,7 @@ export function createAuthRepository(): AuthRepository {
     async updatePasswordHash(executor, userId, passwordHash) {
       await executor
         .update(users)
-        .set({ passwordHash, updatedAt: new Date() })
+        .set({ passwordHash, mustChangePassword: false, updatedAt: new Date() })
         .where(eq(users.id, userId));
     },
 
@@ -190,6 +191,7 @@ export function createAuthRepository(): AuthRepository {
           email: users.email,
           fullName: users.fullName,
           phone: users.phone,
+          mustChangePassword: users.mustChangePassword,
           isActive: users.isActive,
           lastLoginAt: users.lastLoginAt,
           createdAt: users.createdAt,
@@ -239,6 +241,7 @@ export function createAuthRepository(): AuthRepository {
           fullName: userRow.fullName,
           phone: userRow.phone,
           isActive: userRow.isActive,
+          mustChangePassword: userRow.mustChangePassword,
           roles: roleCodes,
           branchIds: branchRows.map((b) => b.id),
           lastLoginAt: userRow.lastLoginAt ? userRow.lastLoginAt.toISOString() : null,

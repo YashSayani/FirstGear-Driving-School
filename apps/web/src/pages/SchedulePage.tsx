@@ -201,6 +201,24 @@ export function SchedulePage() {
     void loadSchedule();
   }, [loadSchedule]);
 
+  // Deep-link from Instructor "Start lesson" CTA (/schedule?lessonId=<id>&record=1)
+  useEffect(() => {
+    if (lessons.length === 0 || recordTarget) return;
+    const params = new URLSearchParams(window.location.search);
+    const targetId = params.get('lessonId');
+    const wantRecord = params.get('record') === '1';
+    if (!targetId) return;
+    const match = lessons.find((l) => l.id === targetId);
+    if (!match) return;
+    if (wantRecord && canRecord) {
+      void openRecordDrawer(match);
+    } else {
+      openLessonDrawer(match);
+    }
+    window.history.replaceState({}, '', '/schedule');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lessons]);
+
   const openBookDrawer = async (prefillInstId?: string, prefillHour?: number) => {
     setSelectedLesson(null);
     setRecordTarget(null);

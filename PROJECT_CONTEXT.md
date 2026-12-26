@@ -290,8 +290,8 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 16. Latest Completed Task
 
-- **Task ID:** `TASK-026` (2026-12-26)
-- **Summary:** Upgraded `zod` from `^3.24.1` to `^4.6.7` across `@firstgear/shared` and `@firstgear/api` (migrating `errorMap` → `error` in `schemas.ts` and `parseBody`/`parseQuery`/`parseParam` generics in `validate.ts`). `npm audit --omit=dev` now reports **`0` vulnerabilities**. Full suite verified: `typecheck`, `lint` (0 warnings), `test` (**78/78**), and `build` PASS.
+- **Task ID:** `TASK-029` (2026-12-27)
+- **Summary:** Fixed **cross-user sign-out redirect leak** (Instructor on `/theory` → Sign out → Admin landed on `/theory`). Cleared `location.state.from` / `?redirect=` / `?next=`, `sessionStorage`, and `fg_lesson_draft:*` synchronously before `setSession(null)`; broadcast cross-tab logout via `localStorage` `storage` event (`fg_auth_logout_at`); restricted return-to-previous-page strictly to mid-session `401` expiry **for the exact same `userId`**; verified `fg_active_role:${userId}` isolation. Added `logout-redirect.test.tsx` (8/8 PASS). Full web checks (`typecheck`, `lint` 0 warnings, `test` 10/10, `build`) PASS.
 
 ---
 
@@ -303,6 +303,6 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 18. Recommended Next Task
 
-1. Seed linked Learner & Parent test accounts if needed (`SEED_TEST_PASSWORD=... npx --workspace=@firstgear/api tsx src/db/seed-test-accounts.ts`) and sign in inside the built-in browser pane to complete the 5-role UAT (`26` `NOT RUN` / `17` `PARTIAL` checks).
-2. Lock in open owner policy decisions (`OD-01`–`OD-15`, `VEH-03`, `ENR-08`, `BOOK-09`, `CAN-06`, `CAN-07`, `PAY-09`, and email provider for `AUTH-05`).
-3. Consider route-level lazy code splitting to eliminate Vite's informational `>500 kB` chunk warning.
+1. Apply migration `0015_must_change_password.sql` to `firstgear` (`npm run db:migrate`) so the live dev API on `:4000` has the new `users.must_change_password` column.
+2. Seed test accounts covering all 5 roles and sign in inside the built-in browser pane to capture screenshots at `390`, `834`, and `1440px`.
+3. Commit and push the resizable sidebar (`TASK-027`) and role landing/routing changes (`TASK-028`).

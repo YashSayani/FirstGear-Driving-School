@@ -318,6 +318,10 @@ export function createAuthService(
         expiresAt,
         session: {
           ...this.getSessionDTO(auth),
+          user: {
+            ...auth.user,
+            mustChangePassword: false,
+          },
           csrfToken: newCsrfToken,
         },
       };

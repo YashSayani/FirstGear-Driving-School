@@ -1,15 +1,26 @@
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowRight, Eye, EyeOff, MapPin } from 'lucide-react';
+import {
+  getRoleHomePath,
+  resolveActiveRole,
+  resolveSafeRedirect,
+} from '@firstgear/shared';
 import { ApiClientError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { Brand, RoadArt } from '../components/Brand';
 
+function getSavedRole(userId: string): string | null {
+  try {
+    return window.localStorage.getItem(`fg_active_role:${userId}`);
+  } catch {
+    return null;
+  }
+}
+
 export function LoginPage() {
-  const { session, login } = useAuth();
+  const { session, activeRole, needsWorkspaceChoice, login } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from ?? '/';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -19,7 +30,14 @@ export function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   if (session) {
-    return <Navigate to={from} replace />;
+    if (session.user.mustChangePassword) {
+      return <Navigate to="/change-password" replace />;
+    }
+    if (needsWorkspaceChoice) {
+      return <Navigate to="/choose-workspace" replace />;
+    }
+    // Always land signed-in user opening /login on their canonical role home
+    return <Navigate to={getRoleHomePath(activeRole)} replace />;
   }
 
   const handleSubmit = async (e: FormEvent) => {
@@ -28,8 +46,30 @@ export function LoginPage() {
     setError(null);
     setFieldErrors({});
     try {
-      await login({ email, password });
-      navigate(from, { replace: true });
+      const { session: nextSession, returnPath } = await login({ email, password });
+      if (nextSession.user.mustChangePassword) {
+        navigate('/change-password', { replace: true, state: null });
+        return;
+      }
+      const nextActive = resolveActiveRole(
+        nextSession.user.roles,
+        getSavedRole(nextSession.user.id),
+      );
+      if (nextSession.user.roles.length > 1 && !nextActive) {
+        navigate('/choose-workspace', { replace: true, state: null });
+        return;
+      }
+      // Return to previous page ONLY if AuthContext verified same-user session expiry;
+      // after any deliberate sign-out or ?redirect/?next param, always go to role home.
+      const target = returnPath
+        ? resolveSafeRedirect(
+            returnPath,
+            nextSession.user.roles,
+            nextSession.permissions,
+            nextActive,
+          )
+        : getRoleHomePath(nextActive);
+      navigate(target, { replace: true, state: null });
     } catch (err) {
       if (err instanceof ApiClientError) {
         setError(err.message);

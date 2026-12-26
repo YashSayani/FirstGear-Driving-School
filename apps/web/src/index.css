@@ -593,6 +593,36 @@ input[type='number'] {
   width: var(--fg-sidebar-compact);
 }
 
+.fg-shell.resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.fg-shell.resizing .fg-sidebar,
+.fg-shell.resizing .fg-main-wrap {
+  transition: none;
+}
+
+.fg-sidebar-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 35;
+  touch-action: none;
+  background: transparent;
+  transition: background-color 0.14s ease;
+}
+
+.fg-sidebar-resizer:hover,
+.fg-sidebar-resizer:focus-visible,
+.fg-shell.resizing .fg-sidebar-resizer {
+  background: var(--fg-accent);
+  outline: none;
+}
+
 .fg-rail-header {
   display: flex;
   align-items: center;

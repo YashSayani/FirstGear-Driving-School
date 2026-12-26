@@ -14,6 +14,7 @@ export interface UserDTO {
   fullName: string;
   phone: string | null;
   isActive: boolean;
+  mustChangePassword?: boolean;
   roles: RoleCode[];
   branchIds: string[];
   lastLoginAt: string | null;

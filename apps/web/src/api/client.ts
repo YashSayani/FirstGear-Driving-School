@@ -80,6 +80,15 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     const errBody = (payload as Partial<ApiErrorResponse> | null)?.error;
+    if (
+      response.status === 401 &&
+      !path.startsWith('/auth/login') &&
+      !path.startsWith('/auth/me') &&
+      !path.startsWith('/auth/logout') &&
+      typeof window !== 'undefined'
+    ) {
+      window.dispatchEvent(new CustomEvent('fg:session-expired'));
+    }
     throw new ApiClientError(
       response.status,
       errBody?.code ?? ERROR_CODES.INTERNAL_ERROR,

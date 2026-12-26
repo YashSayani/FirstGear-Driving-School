@@ -39,6 +39,7 @@ export const users = pgTable(
     fullName: varchar('full_name', { length: 120 }).notNull(),
     phone: varchar('phone', { length: 24 }),
     passwordHash: text('password_hash').notNull(),
+    mustChangePassword: boolean('must_change_password').notNull().default(false),
     isActive: boolean('is_active').notNull().default(true),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

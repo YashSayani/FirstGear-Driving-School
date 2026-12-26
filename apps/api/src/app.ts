@@ -24,6 +24,7 @@ import { createEnquiriesRouter } from './modules/enquiries/enquiries.routes.js';
 import { createFinanceRouter } from './modules/finance/finance.routes.js';
 import { createFleetRouter } from './modules/fleet/fleet.routes.js';
 import { createGuardiansAndWebhooksRouter } from './modules/guardians/guardians.routes.js';
+import { createHomeRouter } from './modules/home/home.routes.js';
 import { createImportsRouter } from './modules/imports/imports.routes.js';
 import { createInstructorsRouter } from './modules/instructors/instructors.routes.js';
 import { createLearnersRouter } from './modules/learners/learners.routes.js';
@@ -252,6 +253,7 @@ export function createApp(deps: AppDependencies) {
     '/',
     createImportsRouter(db, auditService, requireAuth, requireCsrf, requirePermission),
   );
+  apiV1.use('/', createHomeRouter(db, requireAuth));
 
   app.use('/api/v1', apiV1);
   app.use(notFoundHandler);

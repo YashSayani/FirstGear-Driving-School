@@ -803,3 +803,109 @@
   - `npm run build` — **PASS** (exit 0; `web` `581.69 kB` JS / `27.94 kB` CSS)
 - **Known issues:** Vite logs two harmless Rollup `@__PURE__` annotation info notices from `zod/v4/core/*` and the informational `>500 kB` chunk warning.
 - **Next recommended task:** Complete signed-in 5-role browser UAT inside the built-in browser pane.
+
+---
+
+## TASK-027 — Resizable Sidebar Drag Handle
+- **Date:** 2026-12-27
+- **Task description:** Make the desktop sidebar adjustable by dragging its right edge, with keyboard support, double-click reset, and `localStorage` persistence while preserving compact collapse behavior.
+- **Files created:** None
+- **Files modified:**
+  - `apps/web/src/components/AppShell.tsx`
+  - `apps/web/src/index.css`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Implementation details:**
+  - Drives both `.fg-sidebar` and `.fg-main-wrap` through the existing `--fg-sidebar-width` CSS custom property (default `244px`, clamped `180px`–`400px`).
+  - Added `.fg-sidebar-resizer` (`role="separator"`, `aria-orientation="vertical"`, `aria-valuemin`/`max`/`now`, `tabIndex={0}`) hidden while collapsed (`compact`) or on mobile/print.
+  - Supports pointer drag (disabling CSS transition while dragging for zero lag), double-click reset to `244px`, keyboard arrows (`±16px`, `Shift` `±32px`, `Home`/`End`), and `localStorage` persistence (`fg_sidebar_width`).
+  - Highlights with existing `var(--fg-accent)` design token on hover, focus, and drag (no hardcoded colors).
+- **Database changes:** None
+- **API changes:** None
+- **Security considerations:** Pure UI layout preference stored safely with try/catch in `localStorage` and clamped to numeric bounds.
+- **Tests executed and actual results:**
+  - `npm run typecheck --workspace=@firstgear/web` — PASS (exit 0)
+  - `npx eslint apps/web/src/components/AppShell.tsx` — PASS (exit 0; 0 errors, 0 warnings)
+  - `npm run test --workspace=@firstgear/web` — PASS (2/2)
+  - `npm run build --workspace=@firstgear/web` — PASS (exit 0; `28.42 kB` CSS / `583.02 kB` JS)
+- **Known issues:** Changes are local only (not yet committed/pushed). Live drag verification requires a signed-in desktop session in the browser.
+- **Next recommended task:** Commit/push when ready, and sign in inside the built-in browser pane to run the 5-role UAT pass.
+
+---
+
+## TASK-028 — Server-Driven Post-Sign-In Routing, Multi-Role Chooser, Forced Temp Password & Five Role Landing Screens
+- **Date:** 2026-12-27
+- **Task description:** Implement the approved plan `role_landing_and_routing_plan.md`: canonical role homes (`/admin`, `/desk`, `/instructor`, `/home`, `/parent`), safe internal redirect validation, multi-role workspace chooser & switcher, forced temporary-password change (`must_change_password`), `/auth/me` error-with-retry screen, dedicated `/home/{learner,parent,instructor,front-desk}` endpoints, upgraded landing views in `DashboardPage.tsx`, and automated tests against `firstgear_test`.
+- **Files created:**
+  - `packages/shared/src/{routing,home}.ts`
+  - `packages/shared/tests/routing.test.ts`
+  - `apps/api/drizzle/0015_must_change_password.sql`
+  - `apps/api/src/modules/home/home.routes.ts`
+  - `apps/api/tests/role-landing.integration.test.ts`
+  - `apps/web/src/pages/{ChangePasswordPage,ChooseWorkspacePage}.tsx`
+- **Files modified:**
+  - `packages/shared/src/{dtos,errors,index}.ts`
+  - `apps/api/drizzle/meta/_journal.json`
+  - `apps/api/src/db/schema/index.ts`
+  - `apps/api/src/middleware/auth.ts`
+  - `apps/api/src/modules/auth/{auth.repository,auth.service}.ts`
+  - `apps/api/src/app.ts`
+  - `apps/web/src/auth/AuthContext.tsx`
+  - `apps/web/src/App.tsx`
+  - `apps/web/src/components/AppShell.tsx`
+  - `apps/web/src/pages/{LoginPage,DashboardPage,SchedulePage}.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Implementation details:**
+  - `resolveSafeRedirect` / `isSafeInternalPath` / `canAccessPath` / `resolveActiveRole` strictly use server-returned roles/permissions and block external URLs (`https://`, `//`, `\`, `javascript:`), auth loops, and unauthorized paths.
+  - Added `users.must_change_password` + `requireAuth` server guard returning `403 PASSWORD_CHANGE_REQUIRED` on all non-exempt API routes until changed via `/auth/change-password`.
+  - Upgraded `DashboardPage.tsx` (zero duplicate pages): Admin Dispatch Desk (breakdowns, unassigned, approvals, overdue, expiring docs, then numbers), Receptionist Front Desk (today's schedule, follow-ups due, incomplete docs, payments due + New enquiry / Book lesson / Record payment CTAs), Instructor My Schedule (today's IST list + Next Lesson with pickup, vehicle, last practice notes, and `/schedule?lessonId=<id>&record=1` deep link), Learner Home (real ledger balance, pending docs, balance due, licence step, `Book lesson`, no-enrolment next steps), Parent Overview (child picker, read-only attendance/progress/balance, consent-gated payments, revoked zero-data state).
+  - Kept RBAC unchanged (`LEARNER` does not get `LESSON_SCHEDULE`; `"Self-booking policy pending"` shown). Zero demo role switcher in production.
+- **Database changes:** Created `0015_must_change_password.sql` and applied **to `firstgear_test` only** (`firstgear` untouched pending approval).
+- **API changes:** Added `GET /api/v1/home/{learner,parent,instructor,front-desk}`, exposed `user.mustChangePassword`, added `PASSWORD_CHANGE_REQUIRED` (`403`) guard in `requireAuth`.
+- **Security considerations:** Server enforces role scoping, `mustChangePassword` lock, parent `canViewPayments` consent gate, stripped `privateNotes` for Learner/Parent, revoked zero-data response, and safe redirect allowlist.
+- **Tests executed and actual results:**
+  - **Database used:** `firstgear_test` (`firstgear` untouched).
+  - `npm run typecheck` — **PASS** (exit 0: `shared`, `api`, `web`).
+  - `npm run lint` — **PASS** (exit 0; 0 errors, 0 warnings).
+  - `npm run test` — **PASS** (**86/86**: `shared` 27/27, `api` 57/57, `web` 2/2).
+  - `npm run build` — **PASS** (exit 0; `web` `28.42 kB` CSS / `606.87 kB` JS).
+- **Known issues:**
+  - Migration `0015_must_change_password.sql` must be applied to `firstgear` (`npm run db:migrate`) before signing in on the live dev app (`http://localhost:5173`), since the hot-reloaded dev API now selects `users.must_change_password`.
+  - Signed-in 5-role browser screenshots (`390`, `834`, `1440px`) are pending applying `0015` to `firstgear` and signing in inside the built-in browser pane.
+  - Changes are local (uncommitted).
+- **Next recommended task:** Apply `0015` to `firstgear`, run signed-in 5-role browser UAT screenshots, and commit/push `TASK-027` + `TASK-028`.
+
+---
+
+## TASK-029 — Fix Cross-User Sign-Out Redirect Leak & Enforce Per-User Session Expiry Return
+- **Date:** 2026-12-27
+- **Task description:** Reproduce and fix the bug where signing out as Instructor on `/theory` and signing in as Admin landed Admin on `/theory` instead of `/admin`. Override the previous return-to-page rule so deliberate sign-out clears all transient state, drafts, and return targets and every subsequent sign-in goes to that role's home; allow return-to-previous-page only on session expiry for the exact same `userId`.
+- **Files created:**
+  - `apps/web/tests/logout-redirect.test.tsx`
+- **Files modified:**
+  - `apps/web/src/api/client.ts` (dispatches `fg:session-expired` event on non-`/auth/` HTTP `401`)
+  - `apps/web/src/auth/AuthContext.tsx` (synchronous deliberate logout cleanup of `sessionStorage` + `fg_lesson_draft:*`, cross-tab `fg_auth_logout_at` `storage` sync, `{ userId, path }` `fg_expiry_return` strictly on expiry and consumed only when matching `userId`)
+  - `apps/web/src/App.tsx` (`RequireAuth` redirects to `/login` with `state={null}`)
+  - `apps/web/src/pages/LoginPage.tsx` (ignores `location.state.from`, `?redirect=`, and `?next=`; only uses `consumeExpiryReturnForUser(user.id)` validated via `resolveSafeRedirect`, otherwise `getRoleHomePath(activeRole)`)
+  - `apps/web/src/components/AppShell.tsx`, `apps/web/src/pages/{ChangePasswordPage,ChooseWorkspacePage}.tsx` (`navigate('/login', { replace: true, state: null })`)
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None (note: `0015_must_change_password.sql` was also applied to `firstgear` immediately prior so live login works).
+- **API changes:** None
+- **Security considerations:**
+  - Prevents cross-user route, draft note (`fg_lesson_draft:*`), and `sessionStorage` inheritance on shared browsers.
+  - Prevents open/stale `?redirect=` and `?next=` hijacking after sign-out.
+  - Cross-tab logout immediately clears the other tab's session without preserving a return path.
+  - `fg_active_role:${userId}` remains strictly scoped per user ID and validated against server `roles`.
+- **Tests executed and actual results:**
+  - **Reproduction before fix (`logout-redirect.test.tsx`):** failed on both `fg_lesson_draft:*` retention and stale `?redirect=%2Ftheory&next=%2Ftheory` landing Admin on `/theory` instead of `/admin`.
+  - **After fix:**
+    - `npm run typecheck --workspace=@firstgear/web` — **PASS**
+    - `npm run lint` — **PASS** (0 errors, 0 warnings)
+    - `npm run test --workspace=@firstgear/web` — **PASS** (**10/10**: `logout-redirect.test.tsx` 8/8, `ui.test.tsx` 2/2)
+    - `npm run build --workspace=@firstgear/web` — **PASS** (`28.42 kB` CSS / `608.36 kB` JS)
+- **Known issues:**
+  - Live interactive browser verification across real signed-in accounts (`Instructor → Admin`, `Admin → Instructor`, `Learner → Parent`, Back button, two browser tabs) was not executed in the built-in browser pane because the browser pane is signed out and passwords are not stored in chat/repo.
+  - Note `logout-redirect.test.tsx` emits harmless React `act(...)` test warnings when dispatching synthetic window events directly.
+- **Next recommended task:** Verify manually in browser across accounts (and commit/push `TASK-027`–`TASK-029` when ready).

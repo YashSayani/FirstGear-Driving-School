@@ -36,6 +36,8 @@ export function GenericReceiptModal({ onClose }: GenericReceiptModalProps) {
   const [purpose, setPurpose] = useState('');
   const [schoolRupees, setSchoolRupees] = useState('');
   const [govtRupees, setGovtRupees] = useState('');
+  const [otherDesc, setOtherDesc] = useState('');
+  const [otherRupees, setOtherRupees] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('CASH');
   const [paymentRef, setPaymentRef] = useState('');
   const [notes, setNotes] = useState('');
@@ -51,8 +53,9 @@ export function GenericReceiptModal({ onClose }: GenericReceiptModalProps) {
 
   const school = parseOptionalRupees(schoolRupees);
   const govt = parseOptionalRupees(govtRupees);
-  const hasInvalidAmount = school.invalid || govt.invalid;
-  const totalPaise = hasInvalidAmount ? 0 : school.paise + govt.paise;
+  const other = parseOptionalRupees(otherRupees);
+  const hasInvalidAmount = school.invalid || govt.invalid || other.invalid;
+  const totalPaise = hasInvalidAmount ? 0 : school.paise + govt.paise + other.paise;
   const words = amountInWordsInr(totalPaise);
 
   const handleClearToBlank = () => {
@@ -63,6 +66,8 @@ export function GenericReceiptModal({ onClose }: GenericReceiptModalProps) {
     setPurpose('');
     setSchoolRupees('');
     setGovtRupees('');
+    setOtherDesc('');
+    setOtherRupees('');
     setPaymentRef('');
     setNotes('');
     setBlankMethod(true);
@@ -254,6 +259,38 @@ export function GenericReceiptModal({ onClose }: GenericReceiptModalProps) {
 
             <div className="fg-form-grid-2">
               <div className="fg-field">
+                <label className="fg-label" htmlFor="gr-other-desc">
+                  Other charges label (optional)
+                </label>
+                <input
+                  id="gr-other-desc"
+                  className="fg-input"
+                  placeholder="e.g., Extra simulator, study kit, misc"
+                  maxLength={120}
+                  value={otherDesc}
+                  onChange={(e) => setOtherDesc(e.target.value)}
+                />
+              </div>
+              <div className="fg-field">
+                <label className="fg-label" htmlFor="gr-other">
+                  Other charges (₹)
+                </label>
+                <input
+                  id="gr-other"
+                  className="fg-input fg-tabular"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={otherRupees}
+                  onChange={(e) => setOtherRupees(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="fg-form-grid-2">
+              <div className="fg-field">
                 <label className="fg-label" htmlFor="gr-method">
                   Payment method
                 </label>
@@ -402,6 +439,14 @@ export function GenericReceiptModal({ onClose }: GenericReceiptModalProps) {
               <td>Government / RTO pass-through fees</td>
               <td className="fg-tabular" style={{ textAlign: 'right' }}>
                 {govt.paise > 0 ? formatInrPaise(govt.paise) : <span className="fg-receipt-blank-line short" />}
+              </td>
+            </tr>
+            <tr>
+              <td>
+                {otherDesc.trim() ? `Other charges (${otherDesc.trim()})` : 'Other charges'}
+              </td>
+              <td className="fg-tabular" style={{ textAlign: 'right' }}>
+                {other.paise > 0 ? formatInrPaise(other.paise) : <span className="fg-receipt-blank-line short" />}
               </td>
             </tr>
             <tr>

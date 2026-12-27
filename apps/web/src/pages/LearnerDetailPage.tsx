@@ -112,9 +112,25 @@ export function LearnerDetailPage() {
     }
   }, [loadDetail, hasPermission]);
 
+  const activeCourseIds = new Set(
+    (learner?.enrolments ?? [])
+      .filter((enr) => enr.status === 'ACTIVE')
+      .map((enr) => enr.courseId),
+  );
+  const selectedCourseAlreadyEnrolled = Boolean(courseId && activeCourseIds.has(courseId));
+  const hasAvailableCourse = courses.some((c) => !activeCourseIds.has(c.id));
+
+  useEffect(() => {
+    if (courses.length === 0) return;
+    if (courseId && !activeCourseIds.has(courseId)) return;
+    const firstUnenrolled = courses.find((c) => !activeCourseIds.has(c.id));
+    setCourseId(firstUnenrolled?.id ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [courses, learner?.enrolments]);
+
   const handleEnrol = async (e: FormEvent) => {
     e.preventDefault();
-    if (!learnerId || !courseId) return;
+    if (enrolBusy || !learnerId || !courseId || selectedCourseAlreadyEnrolled) return;
     setEnrolBusy(true);
     setError(null);
     setFeedback(null);
@@ -347,19 +363,33 @@ export function LearnerDetailPage() {
           >
             <select
               className="fg-select"
-              style={{ maxWidth: 320 }}
+              style={{ maxWidth: 340 }}
               value={courseId}
+              disabled={!hasAvailableCourse || enrolBusy}
               onChange={(e) => setCourseId(e.target.value)}
               aria-label="Course to enrol"
             >
-              {courses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} — {formatInrPaise(c.basePricePaise)}
-                </option>
-              ))}
+              {!hasAvailableCourse && <option value="">All active courses already enrolled</option>}
+              {courses.map((c) => {
+                const already = activeCourseIds.has(c.id);
+                return (
+                  <option key={c.id} value={c.id} disabled={already}>
+                    {c.name} — {formatInrPaise(c.basePricePaise)}
+                    {already ? ' (Already enrolled)' : ''}
+                  </option>
+                );
+              })}
             </select>
-            <button type="submit" className="fg-btn fg-btn-primary" disabled={enrolBusy}>
-              {enrolBusy ? 'Enrolling…' : 'Enrol in course'}
+            <button
+              type="submit"
+              className="fg-btn fg-btn-primary"
+              disabled={enrolBusy || !courseId || selectedCourseAlreadyEnrolled || !hasAvailableCourse}
+            >
+              {enrolBusy
+                ? 'Enrolling…'
+                : !hasAvailableCourse
+                  ? 'All courses enrolled'
+                  : 'Enrol in course'}
             </button>
           </form>
         )}

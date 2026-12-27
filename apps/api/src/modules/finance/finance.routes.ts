@@ -147,6 +147,9 @@ async function hydrateInvoices(
     const govtFeesPaise = invLines
       .filter((l) => l.lineType === 'GOVT_RTO_FEE')
       .reduce((s, l) => s + l.amountPaise, 0);
+    const otherChargesPaise = invLines
+      .filter((l) => l.lineType === 'OTHER_CHARGE')
+      .reduce((s, l) => s + l.amountPaise, 0);
     const lateFeesPaise = invLines
       .filter((l) => l.lineType === 'MANUAL_LATE_FEE')
       .reduce((s, l) => s + l.amountPaise, 0);
@@ -234,6 +237,7 @@ async function hydrateInvoices(
       enrolmentId: inv.enrolmentId,
       schoolSubtotalPaise,
       govtFeesPaise,
+      otherChargesPaise,
       lateFeesPaise,
       taxPaise: inv.taxPaise,
       totalPaise: inv.totalPaise,

@@ -290,8 +290,8 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 16. Latest Completed Task
 
-- **Task ID:** `TASK-035` (2026-12-27)
-- **Summary:** Allowed **Instructors** to add theory practice questions for learners (`POST /api/v1/theory/questions` and **Add question** button on [TheoryPage.tsx](file:///c:/Users/Yash%20Sayani/FirstGear/apps/web/src/pages/TheoryPage.tsx)) without granting `COURSE_MANAGE` (so course pricing and editing/deactivating existing questions remain Admin-only). Instructors can review answer keys/explanations on `GET /api/v1/theory/questions`, while answer keys stay stripped for Learners. Added `apps/api/tests/theory-instructor.integration.test.ts`. `typecheck`, `lint` (0 warnings), `theory-instructor` (`1/1` on `firstgear_test`), `web` (`18/18`), and full `build` PASS.
+- **Task ID:** `TASK-038` (2026-12-27)
+- **Summary:** Restricted **RTO & Learner Licence** case creation and eligibility to learners enrolled in a course granting **`LICENCE_ASSISTANCE`** (e.g., `Car + Licence`). Added `GET /api/v1/rto/eligible-learners` (`ADMISSION_MANAGE`), `GET /api/v1/rto/eligibility`, and server-side `403` enforcement on `POST /api/v1/rto/cases`. Updated [RtoPage.tsx](file:///c:/Users/Yash%20Sayani/FirstGear/apps/web/src/pages/RtoPage.tsx) so staff see only eligible learners in the dropdown and non-licence-plan learners see a clear `"Licence plan required"` card. Full monorepo checks PASS: `typecheck`, `lint` (0 warnings), `api` (**67/67** on `firstgear_test`), `web` (**19/19**), `build`.
 
 ---
 

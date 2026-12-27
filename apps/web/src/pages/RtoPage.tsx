@@ -4,11 +4,10 @@ import {
   FORM_ASSISTANCE_STATUSES,
   LICENCE_STATUSES,
   PERMISSIONS,
+  ROLES,
   TEST_RESULTS,
   type FormAssistanceStatus,
-  type LearnerDTO,
   type LicenceStatus,
-  type PaginatedResponse,
   type RtoCaseDTO,
   type TestResult,
   type VehicleDTO,
@@ -22,13 +21,18 @@ import { useToast } from '../components/Toast';
 import { ForbiddenPage } from './StatusPages';
 
 export function RtoPage() {
-  const { hasPermission } = useAuth();
+  const { session, hasPermission } = useAuth();
   const { pushToast } = useToast();
   const canRead = hasPermission(PERMISSIONS.LEARNER_READ);
   const canManage = hasPermission(PERMISSIONS.ADMISSION_MANAGE);
+  const isLearnerOnly =
+    Boolean(session?.user.roles.includes(ROLES.LEARNER)) && !canManage;
 
   const [cases, setCases] = useState<RtoCaseDTO[]>([]);
-  const [learners, setLearners] = useState<LearnerDTO[]>([]);
+  const [eligibleLearners, setEligibleLearners] = useState<
+    Array<{ id: string; fullName: string; learnerCode: string }>
+  >([]);
+  const [learnerEligible, setLearnerEligible] = useState<boolean>(true);
   const [vehicles, setVehicles] = useState<VehicleDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -77,14 +81,23 @@ export function RtoPage() {
   }, [loadData]);
 
   useEffect(() => {
-    if (!canManage) return;
-    void apiRequest<PaginatedResponse<LearnerDTO>>('/learners?page=1&pageSize=100')
-      .then((r) => setLearners(r.data))
-      .catch(() => setLearners([]));
-    void apiRequest<{ data: VehicleDTO[] }>('/vehicles')
-      .then((r) => setVehicles(r.data))
-      .catch(() => setVehicles([]));
-  }, [canManage]);
+    if (canManage) {
+      void apiRequest<{ data: Array<{ id: string; fullName: string; learnerCode: string }> }>(
+        '/rto/eligible-learners',
+      )
+        .then((r) => setEligibleLearners(r.data))
+        .catch(() => setEligibleLearners([]));
+      void apiRequest<{ data: VehicleDTO[] }>('/vehicles')
+        .then((r) => setVehicles(r.data))
+        .catch(() => setVehicles([]));
+      return;
+    }
+    if (isLearnerOnly) {
+      void apiRequest<{ data: { eligible: boolean } }>('/rto/eligibility')
+        .then((r) => setLearnerEligible(r.data.eligible))
+        .catch(() => setLearnerEligible(true));
+    }
+  }, [canManage, isLearnerOnly]);
 
   if (!canRead) return <ForbiddenPage />;
 
@@ -220,6 +233,16 @@ export function RtoPage() {
           <div className="fg-skeleton" />
           <div className="fg-skeleton" />
         </div>
+      ) : isLearnerOnly && !learnerEligible && cases.length === 0 ? (
+        <div className="fg-card" style={{ textAlign: 'center', padding: '40px 24px' }}>
+          <FileBadge size={28} className="fg-muted" aria-hidden="true" />
+          <h2 className="fg-h3" style={{ marginTop: 12 }}>Licence plan required</h2>
+          <p className="fg-muted" style={{ margin: '6px 0 16px' }}>
+            RTO &amp; Learner Licence tracking is only available for learners enrolled in a licence
+            plan (such as Car + Licence). Contact the front desk to upgrade your plan.
+          </p>
+          <Link to="/courses" className="fg-btn fg-btn-primary">View courses</Link>
+        </div>
       ) : cases.length === 0 ? (
         <div className="fg-card" style={{ textAlign: 'center', padding: '40px 24px' }}>
           <FileBadge size={28} className="fg-muted" aria-hidden="true" />
@@ -348,13 +371,24 @@ export function RtoPage() {
             {formError && <div className="fg-alert fg-alert-error" role="alert">{formError}</div>}
             <form onSubmit={(e) => void handleSaveCase(e)} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div className="fg-field">
-                <label className="fg-label" htmlFor="rto-learner">Learner</label>
+                <label className="fg-label" htmlFor="rto-learner">
+                  Learner (licence plan only)
+                </label>
                 <select id="rto-learner" className="fg-select" value={learnerId} onChange={(e) => setLearnerId(e.target.value)} required>
-                  <option value="">Select learner…</option>
-                  {learners.map((l) => (
+                  <option value="">
+                    {eligibleLearners.length === 0
+                      ? 'No learners enrolled in a licence plan'
+                      : 'Select eligible learner…'}
+                  </option>
+                  {eligibleLearners.map((l) => (
                     <option key={l.id} value={l.id}>{l.fullName} ({l.learnerCode})</option>
                   ))}
                 </select>
+                {eligibleLearners.length === 0 && (
+                  <span className="fg-small fg-muted">
+                    Only learners enrolled in a course with licence assistance (e.g., Car + Licence) appear here.
+                  </span>
+                )}
               </div>
               <div className="fg-form-grid-2">
                 <div className="fg-field">

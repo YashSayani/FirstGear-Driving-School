@@ -30,12 +30,19 @@ describe('GenericReceiptModal', () => {
     fireEvent.change(screen.getByLabelText(/government \/ rto fees/i), {
       target: { value: '500' },
     });
+    fireEvent.change(screen.getByLabelText(/other charges label/i), {
+      target: { value: 'Study kit' },
+    });
+    fireEvent.change(screen.getByLabelText(/other charges \(₹\)/i), {
+      target: { value: '200' },
+    });
 
-    expect(screen.getAllByText('Seven Thousand Five Hundred Rupees Only').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Seven Thousand Seven Hundred Rupees Only').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('tab', { name: /print preview/i }));
     expect(screen.getByText('DRAFT · NON-LEDGER')).toBeInTheDocument();
     expect(screen.getByText('Rohan Kulkarni')).toBeInTheDocument();
+    expect(screen.getByText('Other charges (Study kit)')).toBeInTheDocument();
     expect(screen.getAllByText(/policy pending/i).length).toBeGreaterThanOrEqual(1);
 
     fireEvent.click(screen.getByRole('button', { name: /clear to blank/i }));

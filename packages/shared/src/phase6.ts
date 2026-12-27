@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { paginationQuerySchema, uuidSchema } from './schemas.js';
 
-export const INVOICE_LINE_TYPES = ['SCHOOL_CHARGE', 'GOVT_RTO_FEE', 'MANUAL_LATE_FEE', 'DISCOUNT'] as const;
+export const INVOICE_LINE_TYPES = [
+  'SCHOOL_CHARGE',
+  'GOVT_RTO_FEE',
+  'OTHER_CHARGE',
+  'MANUAL_LATE_FEE',
+  'DISCOUNT',
+] as const;
 export type InvoiceLineType = (typeof INVOICE_LINE_TYPES)[number];
 
 export const PAYMENT_METHODS = ['CASH', 'CARD', 'UPI', 'OTHER'] as const;
@@ -83,6 +89,7 @@ export interface InvoiceSummaryDTO {
   enrolmentId: string | null;
   schoolSubtotalPaise: number;
   govtFeesPaise: number;
+  otherChargesPaise: number;
   lateFeesPaise: number;
   taxPaise: number;
   totalPaise: number;
@@ -120,7 +127,7 @@ export const createInvoiceSchema = z
       .array(
         z
           .object({
-            lineType: z.enum(['SCHOOL_CHARGE', 'GOVT_RTO_FEE']),
+            lineType: z.enum(['SCHOOL_CHARGE', 'GOVT_RTO_FEE', 'OTHER_CHARGE']),
             description: z.string().trim().min(2, 'Enter a line description.').max(200),
             amountPaise: z.number().int('Amount must be integer paise.').min(1).max(100_000_000),
             // OD-06: default 0 (GST rate must be confirmed by owner/accountant)

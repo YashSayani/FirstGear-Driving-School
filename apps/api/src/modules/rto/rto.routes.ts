@@ -1,9 +1,10 @@
 import { Router, type RequestHandler } from 'express';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
 import {
   createTestAppointmentSchema,
   ERROR_CODES,
   PERMISSIONS,
+  ROLES,
   updateRtoCaseSchema,
   updateTestAppointmentSchema,
   upsertRtoCaseSchema,
@@ -17,12 +18,13 @@ import {
 import type { DbClient } from '../../db/index.js';
 import {
   enrolments,
+  entitlementLedger,
   learners,
   rtoCases,
   testAppointments,
   vehicles,
 } from '../../db/schema/index.js';
-import { AppError, notFoundError } from '../../lib/errors.js';
+import { AppError, forbiddenError, notFoundError } from '../../lib/errors.js';
 import { parseBody, parseParam } from '../../middleware/validate.js';
 import type { AuditService } from '../audit/audit.service.js';
 import { resolveAccessibleLearnerIds } from '../auth/scope.js';
@@ -52,6 +54,25 @@ function computeExpiryWarning(expiryDate: string | null): RtoCaseDTO['expiryWarn
   return diffDays <= 30 ? 'EXPIRING_SOON' : 'OK';
 }
 
+async function loadEligibleLicenceLearnerIds(
+  db: DbClient,
+  branchIds: string[],
+): Promise<string[]> {
+  if (branchIds.length === 0) return [];
+  const rows = await db
+    .select({ learnerId: enrolments.learnerId })
+    .from(enrolments)
+    .innerJoin(entitlementLedger, eq(entitlementLedger.enrolmentId, enrolments.id))
+    .where(
+      and(
+        inArray(enrolments.branchId, branchIds),
+        eq(entitlementLedger.entitlementType, 'LICENCE_ASSISTANCE'),
+        gt(entitlementLedger.delta, 0),
+      ),
+    );
+  return Array.from(new Set(rows.map((r) => r.learnerId)));
+}
+
 export function createRtoRouter(
   db: DbClient,
   auditService: AuditService,
@@ -60,6 +81,64 @@ export function createRtoRouter(
   requirePermission: (permission: PermissionCode) => RequestHandler,
 ) {
   const router = Router();
+
+  // Returns learners in scope who are enrolled in a course granting LICENCE_ASSISTANCE (e.g., Car + Licence)
+  router.get(
+    '/rto/eligible-learners',
+    requireAuth,
+    requirePermission(PERMISSIONS.ADMISSION_MANAGE),
+    async (req, res, next) => {
+      try {
+        const eligibleIds = await loadEligibleLicenceLearnerIds(db, req.auth!.branchIds);
+        if (eligibleIds.length === 0) {
+          res.status(200).json({ data: [] });
+          return;
+        }
+        const rows = await db
+          .select({
+            id: learners.id,
+            fullName: learners.fullName,
+            learnerCode: learners.learnerCode,
+            phone: learners.phone,
+          })
+          .from(learners)
+          .where(and(inArray(learners.id, eligibleIds), eq(learners.isActive, true)))
+          .orderBy(asc(learners.fullName));
+        res.status(200).json({ data: rows });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  // Lets a signed-in learner check whether their plan includes RTO & Learner Licence tracking
+  router.get('/rto/eligibility', requireAuth, async (req, res, next) => {
+    try {
+      const isLearner = req.auth!.roles.includes(ROLES.LEARNER);
+      if (!isLearner) {
+        res.status(200).json({ data: { eligible: true } });
+        return;
+      }
+      const [ownLearner] = await db
+        .select({ id: learners.id })
+        .from(learners)
+        .where(
+          and(
+            eq(learners.userId, req.auth!.userId),
+            inArray(learners.branchId, req.auth!.branchIds),
+          ),
+        )
+        .limit(1);
+      if (!ownLearner) {
+        res.status(200).json({ data: { eligible: false } });
+        return;
+      }
+      const eligibleIds = await loadEligibleLicenceLearnerIds(db, req.auth!.branchIds);
+      res.status(200).json({ data: { eligible: eligibleIds.includes(ownLearner.id) } });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.get(
     '/rto/cases',
@@ -189,6 +268,15 @@ export function createRtoRouter(
           )
           .limit(1);
         if (!learner) throw notFoundError('Learner not found.');
+
+        // Enforce licence plan entitlement (LICENCE_ASSISTANCE) server-side
+        const eligibleIds = await loadEligibleLicenceLearnerIds(db, [learner.branchId]);
+        if (!eligibleIds.includes(learner.id)) {
+          throw forbiddenError(
+            ERROR_CODES.FORBIDDEN,
+            'RTO & Learner Licence tracking is only available for learners enrolled in a licence plan (such as Car + Licence).',
+          );
+        }
 
         if (input.enrolmentId) {
           const [enr] = await db

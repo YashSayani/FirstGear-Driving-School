@@ -33,7 +33,7 @@ import { useToast } from '../components/Toast';
 import { ForbiddenPage } from './StatusPages';
 
 interface DraftLine {
-  lineType: 'SCHOOL_CHARGE' | 'GOVT_RTO_FEE';
+  lineType: 'SCHOOL_CHARGE' | 'GOVT_RTO_FEE' | 'OTHER_CHARGE';
   description: string;
   amountRupees: string;
   taxPercent: string;
@@ -67,6 +67,7 @@ function paiseToRupeesInput(paise: number): string {
 function lineTypeLabel(type: string): string {
   if (type === 'SCHOOL_CHARGE') return 'School charge';
   if (type === 'GOVT_RTO_FEE') return 'Govt / RTO fee';
+  if (type === 'OTHER_CHARGE') return 'Other charge';
   if (type === 'MANUAL_LATE_FEE') return 'Manual late fee';
   if (type === 'DISCOUNT') return 'Discount';
   return type;
@@ -85,6 +86,28 @@ function paymentTone(status: PaymentDTO['computedStatus']) {
   if (status === 'REFUNDED' || status === 'REVERSED') return 'neutral' as const;
   if (status === 'FAILED') return 'danger' as const;
   return 'info' as const;
+}
+
+interface EnrolmentOption {
+  id: string;
+  label: string;
+  courseName: string;
+  agreedPricePaise: number;
+}
+
+function applyPlanPriceToLines(lines: DraftLine[], plan: EnrolmentOption): DraftLine[] {
+  const description = `${plan.courseName} training fee`;
+  const amountRupees = paiseToRupeesInput(plan.agreedPricePaise);
+  const existingIdx = lines.findIndex((row) => row.lineType === 'SCHOOL_CHARGE');
+  if (existingIdx >= 0) {
+    return lines.map((row, idx) =>
+      idx === existingIdx ? { ...row, description, amountRupees } : row,
+    );
+  }
+  return [
+    { lineType: 'SCHOOL_CHARGE', description, amountRupees, taxPercent: '0' },
+    ...lines,
+  ];
 }
 
 export function PaymentsPage() {
@@ -109,7 +132,7 @@ export function PaymentsPage() {
   // Create Invoice modal
   const [showCreateInvoice, setShowCreateInvoice] = useState(false);
   const [invLearnerId, setInvLearnerId] = useState('');
-  const [invEnrolments, setInvEnrolments] = useState<Array<{ id: string; label: string }>>([]);
+  const [invEnrolments, setInvEnrolments] = useState<EnrolmentOption[]>([]);
   const [invEnrolmentId, setInvEnrolmentId] = useState('');
   const [invLines, setInvLines] = useState<DraftLine[]>([
     { lineType: 'SCHOOL_CHARGE', description: 'Driving training tuition', amountRupees: '', taxPercent: '0' },
@@ -219,15 +242,25 @@ export function PaymentsPage() {
     void apiRequest<{ data: LearnerDetailDTO }>(`/learners/${invLearnerId}`)
       .then((res) => {
         if (active) {
-          setInvEnrolments(
-            (res.data.enrolments ?? []).map((enr) => ({
-              id: enr.id,
-              label: `${enr.courseNameSnapshot} (${enr.status})`,
-            })),
-          );
-          setInvEnrolmentId((prev) =>
-            prev && (res.data.enrolments ?? []).some((e) => e.id === prev) ? prev : '',
-          );
+          const opts: EnrolmentOption[] = (res.data.enrolments ?? []).map((enr) => ({
+            id: enr.id,
+            courseName: enr.courseNameSnapshot,
+            agreedPricePaise: enr.agreedPricePaise,
+            label: `${enr.courseNameSnapshot} (${enr.status}) — ${formatInrPaise(enr.agreedPricePaise)}`,
+          }));
+          setInvEnrolments(opts);
+          const preselected = invEnrolmentId
+            ? opts.find((e) => e.id === invEnrolmentId)
+            : undefined;
+          const firstActive = (res.data.enrolments ?? []).find((e) => e.status === 'ACTIVE');
+          const chosen =
+            preselected ?? (firstActive ? opts.find((e) => e.id === firstActive.id) : undefined);
+          if (chosen) {
+            setInvEnrolmentId(chosen.id);
+            setInvLines((current) => applyPlanPriceToLines(current, chosen));
+          } else {
+            setInvEnrolmentId('');
+          }
         }
       })
       .catch(() => {
@@ -239,6 +272,7 @@ export function PaymentsPage() {
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invLearnerId]);
 
   if (!canRead) return <ForbiddenPage />;
@@ -266,7 +300,7 @@ export function PaymentsPage() {
       return;
     }
     const parsedLines: Array<{
-      lineType: 'SCHOOL_CHARGE' | 'GOVT_RTO_FEE';
+      lineType: 'SCHOOL_CHARGE' | 'GOVT_RTO_FEE' | 'OTHER_CHARGE';
       description: string;
       amountPaise: number;
       taxRateBps: number;
@@ -852,6 +886,12 @@ export function PaymentsPage() {
                       <div className="fg-small fg-muted">Govt / RTO fees</div>
                       <div style={{ fontWeight: 600 }}>{formatInrPaise(inv.govtFeesPaise)}</div>
                     </div>
+                    {inv.otherChargesPaise > 0 && (
+                      <div>
+                        <div className="fg-small fg-muted">Other charges</div>
+                        <div style={{ fontWeight: 600 }}>{formatInrPaise(inv.otherChargesPaise)}</div>
+                      </div>
+                    )}
                     <div>
                       <div className="fg-small fg-muted">Late fees</div>
                       <div style={{ fontWeight: 600 }}>{formatInrPaise(inv.lateFeesPaise)}</div>
@@ -913,7 +953,9 @@ export function PaymentsPage() {
                                         ? 'info'
                                         : line.lineType === 'MANUAL_LATE_FEE'
                                           ? 'warning'
-                                          : 'neutral'
+                                          : line.lineType === 'OTHER_CHARGE'
+                                            ? 'info'
+                                            : 'neutral'
                                     }
                                     label={lineTypeLabel(line.lineType)}
                                   />
@@ -1129,7 +1171,14 @@ export function PaymentsPage() {
                     id="inv-enrolment"
                     className="fg-select"
                     value={invEnrolmentId}
-                    onChange={(e) => setInvEnrolmentId(e.target.value)}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setInvEnrolmentId(nextId);
+                      const plan = invEnrolments.find((item) => item.id === nextId);
+                      if (plan) {
+                        setInvLines((prev) => applyPlanPriceToLines(prev, plan));
+                      }
+                    }}
                   >
                     <option value="">None / General invoice</option>
                     {invEnrolments.map((enr) => (
@@ -1138,6 +1187,11 @@ export function PaymentsPage() {
                       </option>
                     ))}
                   </select>
+                  {invEnrolmentId && (
+                    <span className="fg-small fg-muted">
+                      School charge is auto-filled from this enrolment’s locked course price snapshot.
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -1170,7 +1224,13 @@ export function PaymentsPage() {
                           setInvLines((prev) =>
                             prev.map((row, i) =>
                               i === idx
-                                ? { ...row, lineType: e.target.value as 'SCHOOL_CHARGE' | 'GOVT_RTO_FEE' }
+                                ? {
+                                    ...row,
+                                    lineType: e.target.value as
+                                      | 'SCHOOL_CHARGE'
+                                      | 'GOVT_RTO_FEE'
+                                      | 'OTHER_CHARGE',
+                                  }
                                 : row,
                             ),
                           )
@@ -1178,6 +1238,7 @@ export function PaymentsPage() {
                       >
                         <option value="SCHOOL_CHARGE">School charge</option>
                         <option value="GOVT_RTO_FEE">Govt / RTO fee</option>
+                        <option value="OTHER_CHARGE">Other charge</option>
                       </select>
                       <input
                         className="fg-input"
@@ -1709,6 +1770,12 @@ export function PaymentsPage() {
                     <td>Government / RTO pass-through fees</td>
                     <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatInrPaise(receiptInvoice.govtFeesPaise)}</td>
                   </tr>
+                  {receiptInvoice.otherChargesPaise > 0 && (
+                    <tr>
+                      <td>Other charges</td>
+                      <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatInrPaise(receiptInvoice.otherChargesPaise)}</td>
+                    </tr>
+                  )}
                   {receiptInvoice.lateFeesPaise > 0 && (
                     <tr>
                       <td>Manual late fees</td>

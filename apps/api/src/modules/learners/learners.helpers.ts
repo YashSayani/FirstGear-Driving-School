@@ -1,14 +1,15 @@
 import { randomInt } from 'node:crypto';
 import { and, count, desc, eq, ilike, inArray, or } from 'drizzle-orm';
-import type {
-  CourseDTO,
-  DocumentDTO,
-  EnrolmentDTO,
-  EnrolmentStatus,
-  EntitlementBalanceDTO,
-  EntitlementType,
-  LearnerDTO,
-  VehicleCategory,
+import {
+  ERROR_CODES,
+  type CourseDTO,
+  type DocumentDTO,
+  type EnrolmentDTO,
+  type EnrolmentStatus,
+  type EntitlementBalanceDTO,
+  type EntitlementType,
+  type LearnerDTO,
+  type VehicleCategory,
 } from '@firstgear/shared';
 import type { DbExecutor } from '../../db/index.js';
 import {
@@ -20,7 +21,7 @@ import {
   learners,
   users,
 } from '../../db/schema/index.js';
-import { AppError, notFoundError } from '../../lib/errors.js';
+import { AppError, conflictError, notFoundError } from '../../lib/errors.js';
 
 export function generateLearnerCode(): string {
   const year = new Date().getFullYear().toString().slice(-2);
@@ -55,6 +56,32 @@ export async function createEnrolmentWithLedgerSnapshot(
 
   if (entRows.length === 0) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Selected course has no configured entitlements.');
+  }
+
+  // Lock learner row to prevent concurrent double-click duplicate active enrolments
+  await tx
+    .select({ id: learners.id })
+    .from(learners)
+    .where(eq(learners.id, input.learnerId))
+    .for('update');
+
+  const [existingActive] = await tx
+    .select({ id: enrolments.id })
+    .from(enrolments)
+    .where(
+      and(
+        eq(enrolments.learnerId, input.learnerId),
+        eq(enrolments.courseId, courseRow.id),
+        eq(enrolments.status, 'ACTIVE'),
+      ),
+    )
+    .limit(1);
+
+  if (existingActive) {
+    throw conflictError(
+      ERROR_CODES.DUPLICATE_RESOURCE,
+      'This learner is already actively enrolled in the selected course.',
+    );
   }
 
   // Immutable price & course snapshot (BR-06)

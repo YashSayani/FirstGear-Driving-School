@@ -1124,3 +1124,101 @@
   - Added questions go to the **branch-wide practice quiz** visible to all learners in the branch (there is no per-learner assigned-question table today).
   - Live signed-in browser test was not executed inside the signed-out built-in browser pane.
 - **Next recommended task:** Commit and push `TASK-030`–`TASK-035` when ready; confirm whether per-learner assigned questions are ever needed beyond the branch-wide practice bank.
+
+---
+
+## TASK-036 — Add `OTHER_CHARGE` Line Type & Auto-Fill School Charge from Selected Enrolment Plan
+- **Date:** 2026-12-27
+- **Task description:** (1) Add an `Other charge` option alongside `School charge` and `Govt / RTO fee` on invoices and the generic receipt; (2) automatically fill the `School charge` description and amount from the selected enrolment plan's locked `agreedPricePaise` snapshot when creating an invoice.
+- **Files created:**
+  - `apps/api/drizzle/0016_invoice_other_charge.sql`
+  - `apps/api/tests/invoice-other-charge.integration.test.ts`
+  - `apps/web/tests/payments-invoice-lines.test.tsx`
+- **Files modified:**
+  - `apps/api/drizzle/meta/_journal.json` (idx `16`)
+  - `packages/shared/src/phase6.ts` (`OTHER_CHARGE` in `INVOICE_LINE_TYPES` & `createInvoiceSchema`, `otherChargesPaise` on `InvoiceSummaryDTO`)
+  - `apps/api/src/modules/finance/finance.routes.ts` (compute & return `otherChargesPaise`)
+  - `apps/web/src/pages/PaymentsPage.tsx` (`Other charge` option, summary & receipt breakdown, auto-select first active enrolment + auto-fill `SCHOOL_CHARGE` from `agreedPricePaise` on learner/plan selection while preserving other lines)
+  - `apps/web/src/components/GenericReceiptModal.tsx` (`Other charges label` & `Other charges (₹)` included in draft total, words, clear-to-blank, and print sheet)
+  - `apps/web/tests/generic-receipt.test.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** Created and applied `0016_invoice_other_charge.sql` updating `invoice_lines_type_check` to include `'OTHER_CHARGE'`. Applied to **both `firstgear`** (via `npm run db:migrate`) **and `firstgear_test`** (verified via `pg_get_constraintdef`).
+- **API changes:** `POST /api/v1/invoices` accepts `lineType: 'OTHER_CHARGE'`; `InvoiceSummaryDTO` now includes `otherChargesPaise`.
+- **Security considerations:** Server continues computing all line totals, subtotals, tax, and invoice totals in integer paise inside transactions. Uses the enrolment's immutable `agreedPricePaise` snapshot (`ENR-06`).
+- **Tests executed and actual results:**
+  - `npm run db:migrate` (`firstgear`) — **PASS**
+  - `0016_invoice_other_charge.sql` constraint check (`firstgear_test`) — **PASS**
+  - `npm run build --workspace=@firstgear/shared` — **PASS**
+  - `npm run typecheck` — **PASS** (`shared`, `api`, `web`)
+  - `npm run lint` — **PASS** (0 errors, 0 warnings)
+  - `npm run test --workspace=@firstgear/api -- tests/invoice-other-charge.integration.test.ts` — **PASS** (**1/1**)
+  - `npm run test --workspace=@firstgear/web` — **PASS** (**19/19**: `payments-invoice-lines.test.tsx` 1/1, `generic-receipt.test.tsx` 3/3, `modal-focus.test.tsx` 2/2, `enquiry-date.test.tsx` 2/2, `learner-register.test.tsx` 1/1, `ui.test.tsx` 2/2, `logout-redirect.test.tsx` 8/8)
+  - `npm run build --workspace=@firstgear/web` — **PASS** (`31.11 kB` CSS / `642.74 kB` JS)
+  - Earlier full `npm run build` (`shared`, `api`, `web`) after `OTHER_CHARGE` backend changes — **PASS**.
+- **Known issues:**
+  - Pre-existing `logout-redirect.test.tsx` `act(...)` warnings and Vite build notices remain unchanged.
+  - Note: `firstgear_test`'s `__drizzle_migrations` ledger was out of sync with `0014` (previously applied directly), so `0016` was applied directly to `firstgear_test` after verifying `current_database().endsWith('_test')`.
+- **Next recommended task:** Verify **Create invoice** (auto-filled School charge + Other charge) and **Generic receipt** in the browser (`http://localhost:5173/payments`), then commit and push `TASK-036` when ready.
+
+---
+
+## TASK-037 — Block Duplicate Active Enrolments for the Same Course
+- **Date:** 2026-12-27
+- **Task description:** Prevent double-enrolling a learner in the same active course by clicking "Enrol in course" repeatedly (or via concurrent API requests).
+- **Files created:**
+  - `apps/api/tests/duplicate-enrolment.integration.test.ts`
+- **Files modified:**
+  - `apps/api/src/modules/learners/learners.helpers.ts`
+  - `apps/web/src/pages/LearnerDetailPage.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Implementation details:**
+  - Server (`createEnrolmentWithLedgerSnapshot` in `learners.helpers.ts`): acquires `FOR UPDATE` row lock on `learners` before checking for an existing `ACTIVE` enrolment with the same `(learnerId, courseId)`, throwing `409 DUPLICATE_RESOURCE`. Protects both `POST /api/v1/learners/:learnerId/enrolments` and `POST /api/v1/enquiries/:enquiryId/convert`. Enrolling in a different course remains allowed pending owner confirmation on single-course-total vs. per-course policy.
+  - UI (`LearnerDetailPage.tsx`): marks actively enrolled courses as `disabled` with `(Already enrolled)` in the dropdown, auto-selects the first unenrolled course (or empty when all are enrolled), guards `handleEnrol`, and disables the button (`All courses enrolled`) once all active courses are enrolled.
+- **Database changes:** None
+- **API changes:** `POST /api/v1/learners/:learnerId/enrolments` and enquiry conversion now return `409 DUPLICATE_RESOURCE` when the learner is already actively enrolled in the selected course.
+- **Security considerations:** `FOR UPDATE` row lock closes the double-click / concurrent race that could otherwise grant duplicate free entitlement sessions in `entitlement_ledger`.
+- **Tests executed and actual results:**
+  - **Database used:** `firstgear_test` (`firstgear` untouched).
+  - `npm run typecheck` — **PASS** (`shared`, `api`, `web`)
+  - `npm run lint` — **PASS** (0 errors, 0 warnings)
+  - `npm run test --workspace=@firstgear/api -- tests/duplicate-enrolment.integration.test.ts` — **PASS** (**1/1**: concurrent pair returns `[201, 409]`, sequential retry returns `409 DUPLICATE_RESOURCE`, different course returns `201`)
+  - `npm run test --workspace=@firstgear/web` — **PASS** (**19/19**)
+  - `npm run build` — **PASS** (`shared`, `api`, `web` `31.11 kB` CSS / `643.28 kB` JS)
+- **Known issues:**
+  - Open question: confirm whether a learner should be limited to **1 active enrolment per course** (current fix — lets a learner hold Two-Wheeler + Car simultaneously) or **strictly 1 active enrolment total across all courses**.
+  - Live signed-in browser test was not executed inside the signed-out built-in browser pane.
+- **Next recommended task:** Confirm per-course vs. single-total active enrolment limit; commit and push `TASK-036`–`TASK-037` when ready.
+
+---
+
+## TASK-038 — Gate RTO & Learner Licence to Licence-Plan Enrolments (`LICENCE_ASSISTANCE`)
+- **Date:** 2026-12-27
+- **Task description:** Ensure RTO & Learner Licence tracking is only available for learners enrolled in a course plan that includes licence assistance (e.g., `Car + Licence`).
+- **Files created:**
+  - `apps/api/tests/rto-licence-plan.integration.test.ts`
+- **Files modified:**
+  - `apps/api/src/modules/rto/rto.routes.ts`
+  - `apps/web/src/pages/RtoPage.tsx`
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Implementation details:**
+  - Added `loadEligibleLicenceLearnerIds(db, branchIds)` querying `enrolments` joined to `entitlement_ledger` for `entitlement_type = 'LICENCE_ASSISTANCE'` and `delta > 0`.
+  - Added `GET /api/v1/rto/eligible-learners` (`ADMISSION_MANAGE`) returning only eligible active learners in branch scope.
+  - Added `GET /api/v1/rto/eligibility` returning `{ eligible: boolean }` for signed-in learners.
+  - Enforced licence-plan check server-side on `POST /api/v1/rto/cases`, throwing `403 FORBIDDEN` if the learner lacks a `LICENCE_ASSISTANCE` plan.
+  - Updated `RtoPage.tsx` so staff only see eligible learners in the case dropdown (with an empty hint when none exist), and learners without a licence plan see a `"Licence plan required"` card linking to `/courses`.
+- **Database changes:** None (reuses existing `entitlement_ledger` `LICENCE_ASSISTANCE` grants).
+- **API changes:** Added `GET /api/v1/rto/eligible-learners` and `GET /api/v1/rto/eligibility`; added server-side `403 FORBIDDEN` entitlement gate on `POST /api/v1/rto/cases`.
+- **Security considerations:** Server-side entitlement check prevents bypassing the UI dropdown via direct API calls.
+- **Tests executed and actual results:**
+  - **Database used:** `firstgear_test` (`firstgear` untouched).
+  - `npm run typecheck` — **PASS** (`shared`, `api`, `web`)
+  - `npm run lint` — **PASS** (0 errors, 0 warnings)
+  - `npm run test --workspace=@firstgear/api` — **PASS** (**17/17 files, 67/67 tests**, including `rto-licence-plan.integration.test.ts` 1/1)
+  - `npm run test --workspace=@firstgear/web` — **PASS** (**7/7 files, 19/19 tests**)
+  - `npm run build` — **PASS** (`shared`, `api`, `web` `31.11 kB` CSS / `644.31 kB` JS)
+- **Known issues:**
+  - Live signed-in browser test was not executed inside the signed-out built-in browser pane.
+- **Next recommended task:** Commit and push `TASK-036`–`TASK-038`; confirm per-course vs. single-total active enrolment limit and whether to hide RTO in the learner sidebar when not eligible.

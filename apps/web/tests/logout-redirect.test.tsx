@@ -69,6 +69,14 @@ describe('Sign-out and role-switch redirect integrity', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+        if (url.endsWith('/auth/session')) {
+          return jsonResponse(
+            activeSession
+              ? { authenticated: true, session: activeSession }
+              : { authenticated: false, session: null },
+            200,
+          );
+        }
         if (url.endsWith('/auth/me')) {
           return activeSession
             ? jsonResponse(activeSession, 200)
@@ -325,6 +333,7 @@ describe('Sign-out and role-switch redirect integrity', () => {
     const multiA = makeSession('user-m1', 'm1@test.in', 'Multi One', [ROLES.ADMIN, ROLES.INSTRUCTOR]);
     const multiB = makeSession('user-m2', 'm2@test.in', 'Multi Two', [ROLES.ADMIN, ROLES.INSTRUCTOR]);
     window.localStorage.setItem('fg_active_role:user-m1', ROLES.INSTRUCTOR);
+    window.history.replaceState({}, '', '/login');
 
     render(<App />);
     await signInAs('m1@test.in', multiA);

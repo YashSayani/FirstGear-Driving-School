@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { getRoleHomePath, ROLES, type RoleCode } from '@firstgear/shared';
+import { ROLES, type RoleCode } from '@firstgear/shared';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AppShell } from './components/AppShell';
 import { ToastProvider } from './components/Toast';
@@ -18,6 +18,7 @@ import { LearnersPage } from './pages/LearnersPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PaymentsPage } from './pages/PaymentsPage';
+import { PublicLandingPage } from './pages/PublicLandingPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { RtoPage } from './pages/RtoPage';
@@ -84,14 +85,6 @@ function RequireAuth({
   return <>{children}</>;
 }
 
-function RoleHomeRedirect() {
-  const { session, activeRole, needsWorkspaceChoice } = useAuth();
-  if (!session) return <Navigate to="/login" replace />;
-  if (session.user.mustChangePassword) return <Navigate to="/change-password" replace />;
-  if (needsWorkspaceChoice) return <Navigate to="/choose-workspace" replace />;
-  return <Navigate to={getRoleHomePath(activeRole)} replace />;
-}
-
 function RequireRole({ role, children }: { role: RoleCode; children: ReactNode }) {
   const { session } = useAuth();
   if (!session || !session.user.roles.includes(role)) {
@@ -106,6 +99,7 @@ export function App() {
       <AuthProvider>
         <BrowserRouter>
           <Routes>
+            <Route path="/" element={<PublicLandingPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
@@ -134,7 +128,6 @@ export function App() {
                 </RequireAuth>
               }
             >
-              <Route path="/" element={<RoleHomeRedirect />} />
               <Route
                 path="/admin"
                 element={

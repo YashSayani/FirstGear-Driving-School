@@ -84,6 +84,7 @@ export async function apiRequest<T>(
       response.status === 401 &&
       !path.startsWith('/auth/login') &&
       !path.startsWith('/auth/me') &&
+      !path.startsWith('/auth/session') &&
       !path.startsWith('/auth/logout') &&
       typeof window !== 'undefined'
     ) {

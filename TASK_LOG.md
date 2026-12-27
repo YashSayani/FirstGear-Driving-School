@@ -1281,3 +1281,75 @@
   - `npm run build` — **PASS** (`shared`, `api`, `web`)
 - **Known issues:** None new. Live browser check was not executed inside the signed-out built-in browser pane.
 - **Next recommended task:** Commit and push `TASK-039`–`TASK-040` to GitHub (`origin/main`).
+
+---
+
+## TASK-041 — Public-Facing Landing Page & Narrowly Scoped Public Enquiry API
+- **Date:** 2026-12-27
+- **Task description:** Implement a complete, responsive, accessible public-facing FirstGear Driving School website at `/` coexisting with `/login` and all existing authenticated portals, backed by two narrowly scoped public API endpoints with zero fabricated claims or contact details.
+- **Files created:**
+  - `packages/shared/src/public.ts`
+  - `apps/api/src/modules/public/public.routes.ts`
+  - `apps/web/src/config/publicSite.ts`
+  - `apps/web/src/styles/public.css`
+  - `apps/web/src/pages/PublicLandingPage.tsx`
+  - `apps/web/src/components/public/{PublicNavbar,HeroSection,FeaturesSection,CoursesSection,ProcessSection,VehicleSection,AboutSection,FAQSection,EnquirySection,PublicFooter}.tsx`
+  - `apps/web/public/images/{hero-driving,vehicle-car,vehicle-scooter}.jpg`
+  - `apps/api/tests/public-site.integration.test.ts`
+  - `apps/web/tests/public-landing.test.tsx`
+- **Files modified:**
+  - `packages/shared/src/index.ts` (exported `public.ts`)
+  - `apps/api/src/app.ts` (added `publicEnquiryRateLimiter` — 10 req / 15 min / IP — and mounted `/api/v1/public`)
+  - `apps/web/index.html` (SEO title, description, and Open Graph metadata)
+  - `apps/web/src/App.tsx` (moved `<Route path="/" element={<PublicLandingPage />} />` outside `<RequireAuth>`; removed unused `RoleHomeRedirect` and `getRoleHomePath` import)
+  - `apps/web/tests/logout-redirect.test.tsx` (set `/login` explicitly on the final per-user workspace test so it passes in isolation)
+  - `DECISIONS_AND_OPEN_QUESTIONS.md` (`DEC-007`), `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None (reuses existing `branches`, `courses`, `enquiries` with `source: 'WEB'`, and `audit_logs`).
+- **API changes:**
+  - `GET /api/v1/public/site-info` — read-only branch name, configured IST hours, and active courses (zero internal IDs, users, or entitlements exposed).
+  - `POST /api/v1/public/enquiries` — rate-limited (`10` req / `15` min / IP), strict Zod validation (Indian 10-digit mobile regex + required `consentGiven: true`), silent `202` honeypot trap (`website`), `enquiry.public_submitted` audit log, and identical generic confirmation message regardless of phone history (no enumeration oracle).
+- **Security considerations:** Existing protected routes (including `/api/v1/enquiries`, session cookies, CSRF, and RBAC) remain completely unchanged. No invented phone numbers, emails, street addresses, maps, founding years, awards, vehicle counts, social links, or guaranteed-pass claims.
+- **Tests executed and actual results:**
+  - **Database used:** `firstgear_test` (`firstgear` untouched).
+  - Fixed `PublicNavbar.tsx` import (`../Brand`), removed React 18 `fetchPriority` warning in `HeroSection.tsx`, and refined `public-landing.test.tsx` heading queries.
+  - Browser verification on `http://localhost:5173/` (unauthenticated): **0** JS console errors, expected `401` on `/auth/me`, zero horizontal overflow across `1440`, `1280`, `1024`, `768`, `390`, and `360px` viewports, all 3 images HTTP `200`, FAQ toggle verified, course preselection verified, `/login` link verified, empty enquiry validation verified with `0` POSTs.
+  - Follow-up visual polish from browser check: solid header background (no bleed-through during resize/scroll), mobile drawer auto-closes above `960px` (JS `resize` listener + CSS `@media (min-width: 961px)`), and faster scroll-reveal (`0.3s`, immediate reveal for elements already in viewport).
+  - `npm run test --workspace=@firstgear/shared` — **PASS** (**8/8 files, 27/27 tests**)
+  - `npm run test --workspace=@firstgear/api` — **PASS** (**18/18 files, 72/72 tests**, incl. `public-site.integration.test.ts` **5/5**)
+  - `npm run test --workspace=@firstgear/web` — **PASS** (**9/9 files, 25/25 tests**, incl. `public-landing.test.tsx` **5/5** & `logout-redirect.test.tsx` **8/8**)
+  - `npm run build` — **PASS** (`shared`, `api`, `web` — `53.17 kB` CSS / `688.38 kB` JS)
+  - `npm run typecheck` — **PASS** (`shared`, `api`, `web`)
+  - `npm run lint` — **PASS** (0 errors, 0 warnings)
+- **Known issues:**
+  - Direct branch phone number, email, street address, and Privacy Policy page are intentionally omitted until supplied/approved by the owner.
+  - Pre-existing harmless `logout-redirect.test.tsx` `act(...)` stderr warnings and Vite `>500 kB` chunk / `zod/v4/core` Rollup annotation notices remain unchanged.
+- **Next recommended task:** Review `/` visually across `1440px`–`360px` viewports, add verified school contact details/privacy page when ready, and commit & push `TASK-041`.
+
+---
+
+## TASK-042 — Eliminate Unnecessary 401 Console Errors, Duplicate Mount Fetches & Truncated API Log Paths
+- **Date:** 2026-12-27
+- **Task description:** Fix unnecessary `401 Unauthorized` browser console errors on `/` and `/login`, stop duplicate `<StrictMode>` API fetches on mount, and log full route paths (without query strings) in the API request logger so network/API logs are clear.
+- **Files created:** None
+- **Files modified:**
+  - `apps/api/src/modules/auth/auth.routes.ts` (added read-only `GET /api/v1/auth/session` returning `200 { authenticated, session }` with `Cache-Control: no-store`; kept `GET /api/v1/auth/me` strictly `401` with `Cache-Control: no-store`)
+  - `apps/api/src/app.ts` (logged `req.originalUrl.split('?', 1)[0]` instead of truncated `req.path` so logs show `/api/v1/auth/session`, `/api/v1/public/site-info`, etc. without query strings)
+  - `apps/web/src/api/client.ts` (exempted `/auth/session` from dispatching `fg:session-expired`)
+  - `apps/web/src/auth/AuthContext.tsx` (switched initial session probe to `/auth/session` and added `didInitSessionRef` guard so `<StrictMode>` fires it once)
+  - `apps/web/src/pages/PublicLandingPage.tsx` (added `didFetchSiteInfoRef` guard so `<StrictMode>` fetches `/public/site-info` once)
+  - `apps/api/tests/http.security.test.ts` (verified `GET /api/v1/auth/session` returns `200`, `Cache-Control: no-store`, `{ authenticated: false, session: null }`, while `/api/v1/auth/me` remains `401`)
+  - `apps/web/tests/logout-redirect.test.tsx`, `apps/web/tests/public-landing.test.tsx` (mocked `/auth/session`)
+  - `TASK_LOG.md`, `PROJECT_CONTEXT.md`
+- **Files deleted:** None
+- **Database changes:** None
+- **API changes:** Added read-only `GET /api/v1/auth/session` (no sensitive data leaked when unauthenticated; `Cache-Control: no-store`).
+- **Security considerations:** `GET /api/v1/auth/me` and all protected endpoints still strictly enforce `requireAuth` (`401`). Request logs continue stripping query strings so tokens/params are never logged.
+- **Tests executed and actual results:**
+  - `npm run typecheck` — **PASS** (`shared`, `api`, `web`)
+  - `npm run lint` — **PASS** (0 errors, 0 warnings)
+  - `npm run test --workspace=@firstgear/api -- tests/http.security.test.ts` — **PASS** (**8/8**)
+  - `npm run test --workspace=@firstgear/web` — **PASS** (**9/9 files, 25/25 tests**)
+  - Browser verification (`http://localhost:5173/` and `/login`): **0** console errors, **0** failed network requests (`4xx`/`5xx`/canceled), `GET /api/v1/auth/session` **200** (1x each page), `GET /api/v1/public/site-info` **200** (1x on `/`), `GET /api/v1/auth/me` **0x**.
+- **Known issues:** Note that browser `console.log`/`console.warn` streams are not directly exposed by the browser worker HUD, and if the user is also seeing Vite module/terminal Pino logs they want silenced, confirm which lines appear.
+- **Next recommended task:** Confirm whether any remaining unwanted console lines exist; commit & push `TASK-041`–`TASK-042` when ready.

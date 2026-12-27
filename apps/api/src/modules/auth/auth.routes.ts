@@ -56,7 +56,31 @@ export function createAuthRouter(
     }
   });
 
+  // Non-erroring session probe for public pages (eliminates expected 401 noise in browser console)
+  router.get('/session', async (req, res, next) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const rawToken = req.cookies?.[cookieConfig.cookieName];
+      if (typeof rawToken !== 'string' || rawToken.length < 20) {
+        res.status(200).json({ authenticated: false, session: null });
+        return;
+      }
+      const authContext = await authService.resolveSession(rawToken);
+      if (!authContext) {
+        res.status(200).json({ authenticated: false, session: null });
+        return;
+      }
+      res.status(200).json({
+        authenticated: true,
+        session: authService.getSessionDTO(authContext),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get('/me', requireAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.status(200).json(authService.getSessionDTO(req.auth!));
   });
 

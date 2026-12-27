@@ -109,6 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const lastUserIdRef = useRef<string | null>(null);
   const deliberateLogoutRef = useRef(false);
+  const didInitSessionRef = useRef(false);
 
   const applySession = useCallback((data: AuthSessionDTO) => {
     deliberateLogoutRef.current = false;
@@ -141,8 +142,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsLoading(true);
     setError(null);
     try {
-      const data = await apiRequest<AuthSessionDTO>('/auth/me');
-      applySession(data);
+      const probe = await apiRequest<{ authenticated: boolean; session: AuthSessionDTO | null }>(
+        '/auth/session',
+      );
+      if (probe.authenticated && probe.session) {
+        applySession(probe.session);
+      } else {
+        setCsrfToken(null);
+        setSession(null);
+        setActiveRoleState(null);
+        if (!deliberateLogoutRef.current && lastUserIdRef.current) {
+          saveExpiryReturn(
+            lastUserIdRef.current,
+            `${window.location.pathname}${window.location.search}`,
+          );
+        }
+        setError(null);
+      }
     } catch (err) {
       setCsrfToken(null);
       setSession(null);
@@ -164,6 +180,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [applySession]);
 
   useEffect(() => {
+    if (didInitSessionRef.current) return;
+    didInitSessionRef.current = true;
     void refreshSession();
   }, [refreshSession]);
 

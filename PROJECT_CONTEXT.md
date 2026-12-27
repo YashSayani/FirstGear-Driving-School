@@ -290,19 +290,19 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 16. Latest Completed Task
 
-- **Task ID:** `TASK-040` (2026-12-27)
-- **Summary:** Removed **Theory** access from **Receptionist** across all layers while keeping `COURSE_READ` intact for enrolments and invoices. Updated [routing.ts](file:///c:/Users/Yash%20Sayani/FirstGear/packages/shared/src/routing.ts), [AppShell.tsx](file:///c:/Users/Yash%20Sayani/FirstGear/apps/web/src/components/AppShell.tsx) (hidden when `activeRole === RECEPTIONIST` or lacking `ADMIN`/`INSTRUCTOR`/`LEARNER`), [TheoryPage.tsx](file:///c:/Users/Yash%20Sayani/FirstGear/apps/web/src/pages/TheoryPage.tsx) (`<ForbiddenPage />`), and [theory.routes.ts](file:///c:/Users/Yash%20Sayani/FirstGear/apps/api/src/modules/theory/theory.routes.ts) (`403 FORBIDDEN` on `GET /theory/questions`, `GET /theory/attempts`, `POST /theory/attempts`). Extended `theory-instructor.integration.test.ts`. `typecheck`, `lint`, `shared` (`27/27`), `theory-instructor` (`1/1`), `web` (`20/20`), and full `build` PASS.
+- **Task ID:** `TASK-042` (2026-12-27)
+- **Summary:** Fixed unnecessary `401` console errors on unauthenticated `/` and `/login` loads by adding non-erroring `GET /api/v1/auth/session` (`200`, `Cache-Control: no-store`) while keeping `GET /api/v1/auth/me` strictly `401`; deduplicated `<StrictMode>` mount fetches in `AuthContext.tsx` and `PublicLandingPage.tsx`; updated API request logger in `app.ts` to print full route paths without query strings. Verified in browser (`0` console errors, `0` failed requests, 1x `200` each), `typecheck`, `lint`, `http.security.test.ts` (`8/8`), and `web` (`25/25`) PASS.
 
 ---
 
 ## 17. Current Development Status
 
-**`All QA Remediation Phases Complete — 74 PASS / 0 FAIL / 17 PARTIAL / 26 NOT RUN (firstgear_test)`**
+**`Public Landing Page Live at / — All Tests Passing (shared 27/27, api 72/72 on firstgear_test, web 25/25)`**
 
 ---
 
 ## 18. Recommended Next Task
 
-1. Apply migration `0015_must_change_password.sql` to `firstgear` (`npm run db:migrate`) so the live dev API on `:4000` has the new `users.must_change_password` column.
-2. Seed test accounts covering all 5 roles and sign in inside the built-in browser pane to capture screenshots at `390`, `834`, and `1440px`.
-3. Commit and push the resizable sidebar (`TASK-027`) and role landing/routing changes (`TASK-028`).
+1. Supply verified public branch phone number, email, street address, and privacy policy text if ready to publish in `publicSite.ts` / database branch fields.
+2. Visually inspect `/` and `/login` across desktop and mobile viewports (confirming live `POST /api/v1/public/enquiries` flow end-to-end).
+3. Commit and push `TASK-041` (keeping `FirstGear_figma/` untracked).

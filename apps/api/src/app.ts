@@ -30,6 +30,7 @@ import { createInstructorsRouter } from './modules/instructors/instructors.route
 import { createLearnersRouter } from './modules/learners/learners.routes.js';
 import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
 import { createProgressRouter } from './modules/progress/progress.routes.js';
+import { createPublicRouter } from './modules/public/public.routes.js';
 import { createReportsRouter } from './modules/reports/reports.routes.js';
 import { createRtoRouter } from './modules/rto/rto.routes.js';
 import { createSchedulingRouter } from './modules/scheduling/scheduling.routes.js';
@@ -94,15 +95,16 @@ export function createApp(deps: AppDependencies) {
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
 
-  // Minimal structured request logging (no secrets/cookies/bodies)
+  // Minimal structured request logging (no secrets/cookies/bodies/query strings)
   app.use((req, res, next) => {
     const start = Date.now();
     res.on('finish', () => {
       if (env.NODE_ENV !== 'test') {
+        const fullPath = req.originalUrl.split('?', 1)[0] ?? req.path;
         logger.info({
           requestId: req.requestId,
           method: req.method,
-          path: req.path,
+          path: fullPath,
           statusCode: res.statusCode,
           durationMs: Date.now() - start,
           actorUserId: req.auth?.userId ?? null,
@@ -133,6 +135,7 @@ export function createApp(deps: AppDependencies) {
 
   const apiRateLimiter = makeRateLimiter(env.API_RATE_LIMIT_WINDOW_MS, env.API_RATE_LIMIT_MAX);
   const authRateLimiter = makeRateLimiter(env.AUTH_RATE_LIMIT_WINDOW_MS, env.AUTH_RATE_LIMIT_MAX);
+  const publicEnquiryRateLimiter = makeRateLimiter(15 * 60 * 1000, 10);
 
   // Wire repositories & services
   const auditRepo = createAuditRepository();
@@ -168,6 +171,7 @@ export function createApp(deps: AppDependencies) {
     }
   });
 
+  apiV1.use('/public', createPublicRouter(db, auditService, publicEnquiryRateLimiter));
   apiV1.use(
     '/auth',
     createAuthRouter(

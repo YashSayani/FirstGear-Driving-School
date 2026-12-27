@@ -33,6 +33,13 @@ describe('API HTTP security baseline', () => {
     expect(res.headers['x-content-type-options']).toBe('nosniff');
   });
 
+  it('returns non-erroring unauthenticated state on /api/v1/auth/session with no-store', async () => {
+    const res = await request(app).get('/api/v1/auth/session');
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({ authenticated: false, session: null });
+  });
+
   it('denies unauthenticated access to protected endpoints', async () => {
     const endpoints = [
       { method: 'get' as const, path: '/api/v1/auth/me' },

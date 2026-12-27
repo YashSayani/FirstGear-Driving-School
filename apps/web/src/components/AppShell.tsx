@@ -27,7 +27,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { getRoleHomePath, PERMISSIONS, ROLE_DISPLAY_NAMES } from '@firstgear/shared';
+import { getRoleHomePath, PERMISSIONS, ROLE_DISPLAY_NAMES, ROLES } from '@firstgear/shared';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { Brand } from './Brand';
@@ -254,7 +254,14 @@ export function AppShell() {
         to: '/theory',
         label: 'Theory',
         icon: BookCheck,
-        show: hasPermission(PERMISSIONS.COURSE_READ),
+        show:
+          hasPermission(PERMISSIONS.COURSE_READ) &&
+          activeRole !== ROLES.RECEPTIONIST &&
+          Boolean(
+            session?.user.roles.some(
+              (r) => r === ROLES.ADMIN || r === ROLES.INSTRUCTOR || r === ROLES.LEARNER,
+            ),
+          ),
       },
     ].filter((i) => i.show);
 
@@ -307,7 +314,7 @@ export function AppShell() {
       { label: 'Finance & Staff', items: finance },
       { label: 'System', items: system },
     ].filter((g) => g.items.length > 0);
-  }, [hasPermission, homePath]);
+  }, [activeRole, hasPermission, homePath, session?.user.roles]);
 
   const commandItems = useMemo<CommandItem[]>(
     () =>

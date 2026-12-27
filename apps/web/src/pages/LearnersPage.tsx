@@ -29,8 +29,13 @@ export function LearnersPage() {
   const [learners, setLearners] = useState<LearnerDTO[]>([]);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'' | 'true' | 'false'>('');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const PAGE_SIZE = 20;
 
   const [showCreate, setShowCreate] = useState(false);
   const [fullName, setFullName] = useState('');
@@ -79,7 +84,10 @@ export function LearnersPage() {
   };
 
   useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedSearch(search), 300);
+    const t = window.setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 300);
     return () => window.clearTimeout(t);
   }, [search]);
 
@@ -89,18 +97,21 @@ export function LearnersPage() {
     setError(null);
     try {
       const qs = new URLSearchParams({
-        page: '1',
-        pageSize: '50',
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
         ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+        ...(statusFilter ? { isActive: statusFilter } : {}),
       });
       const res = await apiRequest<PaginatedResponse<LearnerDTO>>(`/learners?${qs.toString()}`);
       setLearners(res.data);
+      setTotal(res.pagination?.total ?? res.data.length);
+      setTotalPages(Math.max(1, res.pagination?.totalPages ?? 1));
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to load learners.');
     } finally {
       setLoading(false);
     }
-  }, [canRead, debouncedSearch]);
+  }, [canRead, debouncedSearch, page, statusFilter]);
 
   useEffect(() => {
     void loadLearners();
@@ -243,72 +254,151 @@ export function LearnersPage() {
         </div>
       )}
 
-      <div className="fg-toolbar">
-        <div style={{ position: 'relative', flex: '1 1 260px', maxWidth: 380 }}>
-          <Search
-            size={16}
-            aria-hidden="true"
-            style={{ position: 'absolute', left: 12, top: 14, color: 'var(--fg-text-muted)' }}
-          />
-          <input
-            className="fg-input"
-            style={{ paddingLeft: 36 }}
-            placeholder="Search by name, phone, or learner ID…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+      <div className="fg-toolbar" style={{ justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', flex: '1 1 320px' }}>
+          <div style={{ position: 'relative', flex: '1 1 260px', maxWidth: 380 }}>
+            <Search
+              size={16}
+              aria-hidden="true"
+              style={{ position: 'absolute', left: 12, top: 14, color: 'var(--fg-text-muted)' }}
+            />
+            <input
+              className="fg-input"
+              style={{ paddingLeft: 36 }}
+              placeholder="Search by name, phone, or learner ID…"
+              aria-label="Search learners"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <select
+            className="fg-select"
+            style={{ width: 160 }}
+            aria-label="Filter by learner status"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as '' | 'true' | 'false');
+              setPage(1);
+            }}
+          >
+            <option value="">All statuses</option>
+            <option value="true">Active</option>
+            <option value="false">Inactive</option>
+          </select>
         </div>
+        {!loading && total > 0 && (
+          <span className="fg-small fg-muted fg-tnum">
+            {total} learner{total === 1 ? '' : 's'}
+          </span>
+        )}
       </div>
 
       {loading ? (
-        <div className="fg-card">
+        <div className="fg-card" role="status" aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="fg-skeleton" style={{ width: '35%' }} />
+          <div className="fg-skeleton" />
           <div className="fg-skeleton" />
         </div>
       ) : learners.length === 0 ? (
         <div className="fg-card">
-          <h2 className="fg-h3">No learners registered yet</h2>
-          <p className="fg-muted" style={{ marginBottom: 0 }}>
-            Register a learner directly or convert an enquiry.
+          <h2 className="fg-h3">
+            {debouncedSearch.trim() || statusFilter ? 'No matching learners' : 'No learners registered yet'}
+          </h2>
+          <p className="fg-muted" style={{ marginBottom: debouncedSearch.trim() || statusFilter ? 12 : 0 }}>
+            {debouncedSearch.trim() || statusFilter
+              ? 'Try clearing your search or status filter.'
+              : 'Register a learner directly or convert an enquiry.'}
           </p>
+          {(debouncedSearch.trim() || statusFilter) && (
+            <button
+              type="button"
+              className="fg-btn"
+              onClick={() => {
+                setSearch('');
+                setDebouncedSearch('');
+                setStatusFilter('');
+                setPage(1);
+              }}
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       ) : (
-        <div className="fg-table-wrap">
-          <table className="fg-table">
-            <thead>
-              <tr>
-                <th>Learner ID</th>
-                <th>Name</th>
-                <th>Phone</th>
-                <th>Active Enrolments</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {learners.map((l) => (
-                <tr key={l.id}>
-                  <td className="fg-small" style={{ fontWeight: 600 }}>
-                    {l.learnerCode}
-                  </td>
-                  <td style={{ fontWeight: 600 }}>{l.fullName}</td>
-                  <td>{l.phone}</td>
-                  <td>{l.activeEnrolmentCount ?? 0}</td>
-                  <td>
-                    <StatusBadge
-                      tone={l.isActive ? 'success' : 'warning'}
-                      label={l.isActive ? 'Active' : 'Inactive'}
-                    />
-                  </td>
-                  <td>
-                    <Link to={`/learners/${l.id}`} className="fg-btn">
-                      Open profile
-                    </Link>
-                  </td>
+        <>
+          <div className="fg-table-wrap">
+            <table className="fg-table">
+              <thead>
+                <tr>
+                  <th>Learner</th>
+                  <th>Phone</th>
+                  <th>Enrolments</th>
+                  <th>Status</th>
+                  <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {learners.map((l) => {
+                  const enrCount = l.activeEnrolmentCount ?? 0;
+                  return (
+                    <tr key={l.id}>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{l.fullName}</div>
+                        <div className="fg-small fg-muted fg-tnum">{l.learnerCode}</div>
+                      </td>
+                      <td className="fg-tnum">{l.phone}</td>
+                      <td>
+                        <StatusBadge
+                          tone={enrCount > 0 ? 'info' : 'neutral'}
+                          label={enrCount > 0 ? `${enrCount} active` : 'Not enrolled'}
+                        />
+                      </td>
+                      <td>
+                        <StatusBadge
+                          tone={l.isActive ? 'success' : 'warning'}
+                          label={l.isActive ? 'Active' : 'Inactive'}
+                        />
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <Link to={`/learners/${l.id}`} className="fg-btn">
+                          Open profile
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {totalPages > 1 && (
+            <div className="fg-pagination-bar" aria-label="Learners pagination">
+              <span className="fg-tnum">
+                Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
+              </span>
+              <div className="fg-row-actions">
+                <button
+                  type="button"
+                  className="fg-btn"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  Previous
+                </button>
+                <span className="fg-small fg-tnum" style={{ padding: '0 6px' }}>
+                  Page {page} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="fg-btn"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {showCreate && (

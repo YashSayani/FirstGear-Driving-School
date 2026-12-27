@@ -28,13 +28,26 @@ export function createTheoryRouter(
 ) {
   const router = Router();
 
-  // Lists theory questions; strips correctOptionIndex/explanation unless caller holds COURSE_MANAGE
+  function assertTheoryRoleAllowed(roles: string[]) {
+    const allowed = roles.some(
+      (r) => r === ROLES.ADMIN || r === ROLES.INSTRUCTOR || r === ROLES.LEARNER,
+    );
+    if (!allowed) {
+      throw forbiddenError(
+        ERROR_CODES.FORBIDDEN,
+        'Theory practice is not available for this role.',
+      );
+    }
+  }
+
+  // Lists theory questions; strips correctOptionIndex/explanation unless Admin or Instructor
   router.get(
     '/theory/questions',
     requireAuth,
     requirePermission(PERMISSIONS.COURSE_READ),
     async (req, res, next) => {
       try {
+        assertTheoryRoleAllowed(req.auth!.roles);
         const branchIds = req.auth!.branchIds;
         if (branchIds.length === 0) {
           res.status(200).json({ data: [] });
@@ -171,6 +184,7 @@ export function createTheoryRouter(
     requirePermission(PERMISSIONS.COURSE_READ),
     async (req, res, next) => {
       try {
+        assertTheoryRoleAllowed(req.auth!.roles);
         const branchIds = req.auth!.branchIds;
         if (branchIds.length === 0) {
           res.status(200).json({ data: [] });
@@ -216,6 +230,7 @@ export function createTheoryRouter(
     requirePermission(PERMISSIONS.COURSE_READ),
     async (req, res, next) => {
       try {
+        assertTheoryRoleAllowed(req.auth!.roles);
         const input = parseBody(submitTheoryAttemptSchema, req);
         const branchIds = req.auth!.branchIds;
         const branchId = branchIds[0];

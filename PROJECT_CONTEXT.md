@@ -290,8 +290,8 @@ Five roles defined in `FirstGear_Driving_School_PRD.md` (§4), `RBAC_MATRIX.md`,
 
 ## 16. Latest Completed Task
 
-- **Task ID:** `TASK-038` (2026-12-27)
-- **Summary:** Restricted **RTO & Learner Licence** case creation and eligibility to learners enrolled in a course granting **`LICENCE_ASSISTANCE`** (e.g., `Car + Licence`). Added `GET /api/v1/rto/eligible-learners` (`ADMISSION_MANAGE`), `GET /api/v1/rto/eligibility`, and server-side `403` enforcement on `POST /api/v1/rto/cases`. Updated [RtoPage.tsx](file:///c:/Users/Yash%20Sayani/FirstGear/apps/web/src/pages/RtoPage.tsx) so staff see only eligible learners in the dropdown and non-licence-plan learners see a clear `"Licence plan required"` card. Full monorepo checks PASS: `typecheck`, `lint` (0 warnings), `api` (**67/67** on `firstgear_test`), `web` (**19/19**), `build`.
+- **Task ID:** `TASK-040` (2026-12-27)
+- **Summary:** Removed **Theory** access from **Receptionist** across all layers while keeping `COURSE_READ` intact for enrolments and invoices. Updated [routing.ts](file:///c:/Users/Yash%20Sayani/FirstGear/packages/shared/src/routing.ts), [AppShell.tsx](file:///c:/Users/Yash%20Sayani/FirstGear/apps/web/src/components/AppShell.tsx) (hidden when `activeRole === RECEPTIONIST` or lacking `ADMIN`/`INSTRUCTOR`/`LEARNER`), [TheoryPage.tsx](file:///c:/Users/Yash%20Sayani/FirstGear/apps/web/src/pages/TheoryPage.tsx) (`<ForbiddenPage />`), and [theory.routes.ts](file:///c:/Users/Yash%20Sayani/FirstGear/apps/api/src/modules/theory/theory.routes.ts) (`403 FORBIDDEN` on `GET /theory/questions`, `GET /theory/attempts`, `POST /theory/attempts`). Extended `theory-instructor.integration.test.ts`. `typecheck`, `lint`, `shared` (`27/27`), `theory-instructor` (`1/1`), `web` (`20/20`), and full `build` PASS.
 
 ---
 

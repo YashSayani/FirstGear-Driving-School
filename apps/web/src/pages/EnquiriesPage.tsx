@@ -11,7 +11,13 @@ import {
   type PaginatedResponse,
 } from '@firstgear/shared';
 import { AlertCircle, AlertTriangle, Plus, Search } from 'lucide-react';
-import { ApiClientError, apiRequest, formatInrPaise, todayIstIso } from '../api/client';
+import {
+  ApiClientError,
+  apiRequest,
+  formatInrPaise,
+  formatIstDateLabel,
+  todayIstIso,
+} from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { PageHeader } from '../components/Brand';
 import { Modal } from '../components/Modal';
@@ -320,9 +326,23 @@ export function EnquiriesPage() {
                     <div style={{ fontWeight: 600 }}>{enq.fullName}</div>
                     <div className="fg-small fg-muted">{enq.phone}</div>
                   </td>
-                  <td>{enq.source.replace(/_/g, ' ')}</td>
-                  <td>{enq.interestedCourseName ?? 'Not selected'}</td>
-                  <td className="fg-small">{enq.followUpDate ?? '—'}</td>
+                  <td className="fg-small fg-muted">{enq.source.replace(/_/g, ' ')}</td>
+                  <td>{enq.interestedCourseName ?? <span className="fg-muted">Not selected</span>}</td>
+                  <td className="fg-small fg-tnum">
+                    {enq.followUpDate ? (
+                      <div>
+                        <div>{formatIstDateLabel(enq.followUpDate, 'short')}</div>
+                        {!enq.convertedLearnerId && enq.status !== 'LOST' && enq.followUpDate === minFollowUpDate && (
+                          <span style={{ color: 'var(--fg-warning-text)', fontWeight: 600 }}>Due today</span>
+                        )}
+                        {!enq.convertedLearnerId && enq.status !== 'LOST' && enq.followUpDate < minFollowUpDate && (
+                          <span style={{ color: 'var(--fg-danger)', fontWeight: 600 }}>Overdue</span>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="fg-muted">None scheduled</span>
+                    )}
+                  </td>
                   <td>
                     <StatusBadge tone={statusTone(enq.status)} label={enq.status.replace(/_/g, ' ')} />
                   </td>
@@ -330,7 +350,7 @@ export function EnquiriesPage() {
                     <div className="fg-row-actions">
                       {enq.convertedLearnerId ? (
                         <Link to={`/learners/${enq.convertedLearnerId}`} className="fg-btn">
-                          View learner
+                          Open learner
                         </Link>
                       ) : (
                         <>

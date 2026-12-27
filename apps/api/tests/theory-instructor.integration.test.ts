@@ -57,6 +57,7 @@ describe('Instructor theory question authoring (firstgear_test)', () => {
   const runTag = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
   let branchId: string;
   let instructor: AuthedAgent;
+  let receptionist: AuthedAgent;
   let learner: AuthedAgent;
   let parent: AuthedAgent;
 
@@ -113,14 +114,17 @@ describe('Instructor theory question authoring (firstgear_test)', () => {
     }
 
     const instEmail = `inst-${runTag}@th.test`;
+    const deskEmail = `desk-${runTag}@th.test`;
     const lrnEmail = `lrn-${runTag}@th.test`;
     const parEmail = `par-${runTag}@th.test`;
 
     await mkUser(instEmail, 'Theory Instructor', ROLES.INSTRUCTOR);
+    await mkUser(deskEmail, 'Theory Receptionist', ROLES.RECEPTIONIST);
     await mkUser(lrnEmail, 'Theory Learner', ROLES.LEARNER);
     await mkUser(parEmail, 'Theory Parent', ROLES.PARENT);
 
     instructor = await loginAs(instEmail);
+    receptionist = await loginAs(deskEmail);
     learner = await loginAs(lrnEmail);
     parent = await loginAs(parEmail);
   });
@@ -187,5 +191,17 @@ describe('Instructor theory question authoring (firstgear_test)', () => {
         correctOptionIndex: 0,
       });
     expect(parCreate.status).toBe(403);
+
+    // Receptionist is denied all Theory endpoints (keeps COURSE_READ for enrolments/invoices)
+    expect((await receptionist.agent.get('/api/v1/theory/questions')).status).toBe(403);
+    expect((await receptionist.agent.get('/api/v1/theory/attempts')).status).toBe(403);
+    expect(
+      (
+        await receptionist.agent
+          .post('/api/v1/theory/attempts')
+          .set('X-CSRF-Token', receptionist.csrfToken)
+          .send({ answers: [{ questionId, selectedOptionIndex: 1 }] })
+      ).status,
+    ).toBe(403);
   });
 });

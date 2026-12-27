@@ -35,6 +35,7 @@ import {
   ApiClientError,
   apiRequest,
   formatInrPaise,
+  formatIstDateLabel,
   formatIstDateTime,
   todayIstIso,
 } from '../api/client';
@@ -723,14 +724,26 @@ export function DashboardPage({ mode }: { mode?: RoleCode }) {
   }
 
   if (frontDesk && (frontDesk.disruptedPendingReviewCount > 0 || frontDesk.pendingDocumentsCount > 0)) {
+    const docCount = frontDesk.pendingDocumentsCount;
+    const disruptedCount = frontDesk.disruptedPendingReviewCount;
+    const parts: string[] = [];
+    if (docCount > 0) parts.push(`${docCount} ${docCount === 1 ? 'document' : 'documents'}`);
+    if (disruptedCount > 0) {
+      parts.push(`${disruptedCount} disrupted ${disruptedCount === 1 ? 'lesson' : 'lessons'}`);
+    }
     triageItems.push({
       id: 'approvals-pending',
       priority: 'urgent',
       tone: 'warning',
       badge: 'Approvals',
-      title: `${frontDesk.pendingDocumentsCount} doc(s) & ${frontDesk.disruptedPendingReviewCount} disrupted lesson(s) awaiting review`,
-      detail: 'Verify learner documents and resolve disrupted lesson consumption.',
-      to: frontDesk.pendingDocumentsCount > 0 ? '/learners' : '/schedule',
+      title: `${parts.join(' and ')} awaiting review`,
+      detail:
+        docCount > 0 && disruptedCount > 0
+          ? 'Verify learner documents and resolve disrupted lesson consumption.'
+          : docCount > 0
+            ? 'Verify uploaded learner documents so learners can proceed.'
+            : 'Resolve disrupted lesson outcomes and session consumption.',
+      to: docCount > 0 ? '/learners' : '/schedule',
       cta: 'Review',
     });
   }
@@ -841,7 +854,7 @@ export function DashboardPage({ mode }: { mode?: RoleCode }) {
     <div>
       <PageHeader
         kicker="Admin / Owner · Dispatch Desk"
-        title={`Today, ${todayIstIso()}`}
+        title={formatIstDateLabel(todayIstIso(), 'full')}
         subtitle={`${branchLabel} · Pune, Maharashtra (IST)`}
         actions={
           <Link to="/schedule" className="fg-btn fg-btn-primary">
@@ -857,7 +870,9 @@ export function DashboardPage({ mode }: { mode?: RoleCode }) {
         <div className="fg-triage-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h2 className="fg-h3">Needs action now</h2>
-            <span className="fg-small fg-muted fg-tnum">{triageItems.length} item(s)</span>
+            <span className="fg-small fg-muted fg-tnum">
+              {triageItems.length} {triageItems.length === 1 ? 'item' : 'items'}
+            </span>
             {urgentCount > 0 && (
               <span className="fg-amber-tag fg-tnum">{urgentCount} urgent</span>
             )}
@@ -906,12 +921,17 @@ export function DashboardPage({ mode }: { mode?: RoleCode }) {
           <div className="fg-summary-cell">
             <div className="fg-summary-label">Lessons today</div>
             <div className="fg-summary-value">{overview.operations.lessonsToday}</div>
-            <div className="fg-summary-meta">{overview.operations.completedLessonsToday} completed</div>
+            <div className="fg-summary-meta">{overview.operations.completedLessonsToday} completed today</div>
           </div>
           <div className="fg-summary-cell">
-            <div className="fg-summary-label">Upcoming</div>
+            <div className="fg-summary-label">Upcoming lessons</div>
             <div className="fg-summary-value">{overview.operations.upcomingLessons}</div>
-            <div className="fg-summary-meta">{overview.operations.activeLeavesToday} leave(s) today</div>
+            <div className="fg-summary-meta">Scheduled ahead</div>
+          </div>
+          <div className="fg-summary-cell">
+            <div className="fg-summary-label">Staff on leave</div>
+            <div className="fg-summary-value">{overview.operations.activeLeavesToday}</div>
+            <div className="fg-summary-meta">Instructors away today</div>
           </div>
           <div className="fg-summary-cell">
             <div className="fg-summary-label">Fleet ready</div>
@@ -925,29 +945,23 @@ export function DashboardPage({ mode }: { mode?: RoleCode }) {
             <div className="fg-summary-value" style={{ color: 'var(--fg-success)' }}>
               {formatInrPaise(overview.finance.netCollectedPaise)}
             </div>
-            <div className="fg-summary-meta">Billed {formatInrPaise(overview.finance.billedPaise)}</div>
-          </div>
-          <div className="fg-summary-cell">
-            <div className="fg-summary-label">Outstanding</div>
-            <div className="fg-summary-value">{formatInrPaise(overview.finance.outstandingPaise)}</div>
-            <div className="fg-summary-meta">{overview.finance.overdueInstallmentsCount} overdue</div>
+            <div className="fg-summary-meta">
+              Billed {formatInrPaise(overview.finance.billedPaise)} · {formatInrPaise(overview.finance.outstandingPaise)} due
+            </div>
           </div>
         </section>
       )}
 
-      <div className="fg-card" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
-        <div className="fg-quick-links" role="navigation" aria-label="Quick workspace links">
-          {quickLinks.map((l) => {
-            const Icon = l.icon;
-            return (
-              <Link key={l.to} to={l.to} className="fg-btn">
-                <Icon size={15} aria-hidden="true" />
-                <span>{l.label}</span>
-              </Link>
-            );
-          })}
-        </div>
-        <StatusBadge tone="warning" label="Policy pending (OD-01 to OD-15)" />
+      <div className="fg-quick-links" role="navigation" aria-label="Quick workspace links" style={{ marginTop: 4 }}>
+        {quickLinks.map((l) => {
+          const Icon = l.icon;
+          return (
+            <Link key={l.to} to={l.to} className="fg-btn">
+              <Icon size={15} aria-hidden="true" />
+              <span>{l.label}</span>
+            </Link>
+          );
+        })}
       </div>
     </div>
   );

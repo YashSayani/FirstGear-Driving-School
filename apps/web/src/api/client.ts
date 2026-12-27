@@ -163,6 +163,40 @@ export function todayIstIso(): string {
   }).format(new Date());
 }
 
+/** Format a YYYY-MM-DD date string into a readable localized IST label (no raw ISO). */
+export function formatIstDateLabel(
+  isoDate: string,
+  style: 'full' | 'medium' | 'short' = 'medium',
+): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
+  const dt = new Date(`${isoDate}T12:00:00+05:30`);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+  if (style === 'full') {
+    return new Intl.DateTimeFormat('en-IN', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'Asia/Kolkata',
+    }).format(dt);
+  }
+  if (style === 'short') {
+    return new Intl.DateTimeFormat('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Kolkata',
+    }).format(dt);
+  }
+  return new Intl.DateTimeFormat('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Kolkata',
+  }).format(dt);
+}
+
 export function formatIstDateTime(iso: string): string {
   try {
     const date = new Date(iso);

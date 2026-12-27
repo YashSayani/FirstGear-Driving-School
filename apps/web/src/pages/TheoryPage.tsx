@@ -25,10 +25,18 @@ interface GradedFeedback {
 }
 
 export function TheoryPage() {
-  const { session, hasPermission } = useAuth();
+  const { session, activeRole, hasPermission } = useAuth();
   const { pushToast } = useToast();
   const canRead = hasPermission(PERMISSIONS.COURSE_READ);
   const canManage = hasPermission(PERMISSIONS.COURSE_MANAGE);
+  const canAccessTheory =
+    canRead &&
+    activeRole !== ROLES.RECEPTIONIST &&
+    Boolean(
+      session?.user.roles.some(
+        (r) => r === ROLES.ADMIN || r === ROLES.INSTRUCTOR || r === ROLES.LEARNER,
+      ),
+    );
   const canAddQuestion = canManage || Boolean(session?.user.roles.includes(ROLES.INSTRUCTOR));
 
   const [questions, setQuestions] = useState<TheoryQuestionDTO[]>([]);
@@ -56,7 +64,7 @@ export function TheoryPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const loadData = useCallback(async () => {
-    if (!canRead) return;
+    if (!canAccessTheory) return;
     setLoading(true);
     setError(null);
     try {
@@ -71,13 +79,13 @@ export function TheoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [canRead]);
+  }, [canAccessTheory]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
-  if (!canRead) return <ForbiddenPage />;
+  if (!canAccessTheory) return <ForbiddenPage />;
 
   const handleAddQuestion = async (e: FormEvent) => {
     e.preventDefault();

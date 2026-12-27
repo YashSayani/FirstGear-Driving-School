@@ -1222,3 +1222,62 @@
 - **Known issues:**
   - Live signed-in browser test was not executed inside the signed-out built-in browser pane.
 - **Next recommended task:** Commit and push `TASK-036`–`TASK-038`; confirm per-course vs. single-total active enrolment limit and whether to hide RTO in the learner sidebar when not eligible.
+
+---
+
+## TASK-039 — Frontend UI/UX Pass: Schedule, Home Dispatch Desk, Learners & Enquiries
+- **Date:** 2026-12-27
+- **Task description:** Perform a production-quality frontend UI/UX refinement pass in priority order (Schedule → Home / Dispatch Desk → Learners → Enquiries) using existing APIs, components, and FirstGear design tokens, with zero backend or schema changes.
+- **Files created:**
+  - `apps/web/tests/schedule-views.test.tsx`
+- **Files modified:**
+  - `apps/web/src/api/client.ts` (added `formatIstDateLabel` helper for `full` / `medium` / `short` readable IST dates)
+  - `apps/web/src/index.css` (sticky top hour headers & left instructor column, `128px` hour columns, `max-height: 70vh; overflow: auto`, readable status card states without messy strike-through, legend swatches, agenda left-border accents, `.fg-mobile-only-agenda` desktop hiding, `.fg-pagination-bar`)
+  - `apps/web/src/pages/SchedulePage.tsx` (mutually exclusive Grid vs. Agenda views, `aria-pressed` toggles, operating hours & status legend, past-hour slot clarity, visible dashed free-slot cues, status/instructor/vehicle/course-type filters + `Clear`, localized dates)
+  - `apps/web/src/pages/DashboardPage.tsx` (localized full IST heading, clean singular/plural approval copy, separated `Upcoming lessons` & `Staff on leave` KPIs, combined net collected/billed/due cell, removed floating `Policy pending (OD-01 to OD-15)` badge clutter from quick links)
+  - `apps/web/src/pages/LearnersPage.tsx` (status filter backed by `isActive` query param, server-side pagination `pageSize=20`, combined learner name + code column, enrolment status badges, filtered empty state with `Clear filters`)
+  - `apps/web/src/pages/EnquiriesPage.tsx` (localized short follow-up dates with `Due today` / `Overdue` hints, muted secondary metadata, `Open learner` converted-lead button)
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None
+- **API changes:** None (reused existing query parameters `date`, `status`, `instructorId`, `page`, `pageSize`, `isActive`, `search`).
+- **Security considerations:** Zero authorization, RBAC, or business-rule changes. All workflows (booking, rescheduling, cancellation, lesson recording, learner/guardian creation, enquiry conversion) preserved intact.
+- **Tests executed and actual results:**
+  - `npm run typecheck --workspace=@firstgear/web` — **PASS** (exit 0)
+  - `npm run lint` — **PASS** (0 errors, 0 warnings)
+  - `npm run test --workspace=@firstgear/web` — **PASS** (**8/8 files, 20/20 tests**, including `schedule-views.test.tsx` 1/1)
+  - `npm run build --workspace=@firstgear/web` — **PASS** (exit 0; `34.03 kB` CSS / `651.93 kB` JS)
+- **Known issues:**
+  - Note: Only 2 screenshots (`Home / Dispatch Desk` and `Schedule`) were attached to the request (`Learners` and `Enquiries` screenshots were not attached, so refinements on those two pages were based directly on inspecting `LearnersPage.tsx` and `EnquiriesPage.tsx`).
+  - Live visual inspection inside the signed-out built-in browser pane was not executed; Vite HMR is active on `http://localhost:5173`.
+  - Pre-existing `logout-redirect.test.tsx` `act(...)` stderr warnings and Vite build notices remain unchanged.
+- **Next recommended task:** Review updated Schedule, Home, Learners, and Enquiries in the browser (`http://localhost:5173`), then commit and push `TASK-039` when ready.
+
+---
+
+## TASK-040 — Remove Theory Access from Receptionist
+- **Date:** 2026-12-27
+- **Task description:** Remove Theory navigation, route access, and API access from Receptionist while keeping `COURSE_READ` intact so enrolments, enquiries, and invoices keep working.
+- **Files created:** None
+- **Files modified:**
+  - `packages/shared/src/routing.ts` (`/theory` requires `COURSE_READ` plus `ADMIN`, `INSTRUCTOR`, or `LEARNER` role)
+  - `apps/web/src/components/AppShell.tsx` (hides Theory nav link when `activeRole === RECEPTIONIST` or lacking allowed role; added `activeRole` and `session?.user.roles` to `useMemo` deps)
+  - `apps/web/src/pages/TheoryPage.tsx` (renders `<ForbiddenPage />` for Receptionist)
+  - `apps/api/src/modules/theory/theory.routes.ts` (added `assertTheoryRoleAllowed` returning `403 FORBIDDEN` on `GET /theory/questions`, `GET /theory/attempts`, and `POST /theory/attempts`)
+  - `apps/api/tests/theory-instructor.integration.test.ts` (asserts Receptionist receives `403` on all three endpoints)
+  - `PROJECT_CONTEXT.md`, `TASK_LOG.md`
+- **Files deleted:** None
+- **Database changes:** None
+- **API changes:** `GET /api/v1/theory/questions`, `GET /api/v1/theory/attempts`, and `POST /api/v1/theory/attempts` now return `403 FORBIDDEN` for Receptionist-only accounts (`POST`/`PATCH /theory/questions` already returned `403`).
+- **Security considerations:** Enforced on server, route-access helper, sidebar, and page component — direct URL or API calls by Receptionist are denied while keeping `ADMIN`, `INSTRUCTOR`, and `LEARNER` intact.
+- **Tests executed and actual results:**
+  - **Database used:** `firstgear_test` (`firstgear` untouched).
+  - `npm run build --workspace=@firstgear/shared` — **PASS**
+  - `npm run typecheck` — **PASS** (`shared`, `api`, `web`)
+  - `npm run lint` — **PASS** (0 errors, 0 warnings after fixing `AppShell.tsx` `useMemo` deps)
+  - `npm run test --workspace=@firstgear/shared` — **PASS** (**27/27**)
+  - `npm run test --workspace=@firstgear/api -- tests/theory-instructor.integration.test.ts` — **PASS** (**1/1**)
+  - `npm run test --workspace=@firstgear/web` — **PASS** (**20/20**)
+  - `npm run build` — **PASS** (`shared`, `api`, `web`)
+- **Known issues:** None new. Live browser check was not executed inside the signed-out built-in browser pane.
+- **Next recommended task:** Commit and push `TASK-039`–`TASK-040` to GitHub (`origin/main`).

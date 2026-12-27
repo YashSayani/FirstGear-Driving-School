@@ -95,7 +95,14 @@ export function canAccessPath(
   if (pathname === '/vehicles' || pathname.startsWith('/vehicles/')) return has(PERMISSIONS.VEHICLE_READ);
   if (pathname === '/payments') return has(PERMISSIONS.PAYMENT_READ);
   if (pathname === '/rto') return has(PERMISSIONS.LEARNER_READ);
-  if (pathname === '/theory') return has(PERMISSIONS.COURSE_READ);
+  if (pathname === '/theory') {
+    return (
+      has(PERMISSIONS.COURSE_READ) &&
+      serverRoles.some(
+        (r) => r === ROLES.ADMIN || r === ROLES.INSTRUCTOR || r === ROLES.LEARNER,
+      )
+    );
+  }
   if (pathname === '/compensation') return has(PERMISSIONS.COMPENSATION_READ);
   if (pathname === '/reports') return has(PERMISSIONS.REPORT_VIEW);
   if (pathname === '/courses') return has(PERMISSIONS.COURSE_READ);

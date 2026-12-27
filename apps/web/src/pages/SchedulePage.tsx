@@ -21,15 +21,25 @@ import {
 } from '@firstgear/shared';
 import {
   AlertCircle,
+  AlertTriangle,
+  Ban,
   CalendarPlus,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Clock,
   LayoutGrid,
   List,
+  X,
 } from 'lucide-react';
-import { ApiClientError, apiRequest, formatIstDateTime, todayIstIso } from '../api/client';
+import {
+  ApiClientError,
+  apiRequest,
+  formatIstDateLabel,
+  formatIstDateTime,
+  todayIstIso,
+} from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { PageHeader } from '../components/Brand';
 import { LearnerSelfBookModal } from '../components/LearnerSelfBookModal';
@@ -113,6 +123,9 @@ export function SchedulePage() {
   const today = todayIstIso();
   const [dateFilter, setDateFilter] = useState(today);
   const [statusFilter, setStatusFilter] = useState('');
+  const [instructorFilter, setInstructorFilter] = useState('');
+  const [vehicleFilter, setVehicleFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'agenda'>('grid');
   const [lessons, setLessons] = useState<LessonDTO[]>([]);
   const [instructors, setInstructors] = useState<InstructorDTO[]>([]);
@@ -182,6 +195,7 @@ export function SchedulePage() {
         pageSize: '100',
         ...(dateFilter ? { date: dateFilter } : {}),
         ...(statusFilter ? { status: statusFilter } : {}),
+        ...(instructorFilter ? { instructorId: instructorFilter } : {}),
       });
       const [lessonRes, instRes, vehRes] = await Promise.all([
         apiRequest<PaginatedResponse<LessonDTO>>(`/lessons?${qs.toString()}`),
@@ -200,7 +214,7 @@ export function SchedulePage() {
     } finally {
       setLoading(false);
     }
-  }, [canRead, canReadInstructors, dateFilter, hasPermission, statusFilter]);
+  }, [canRead, canReadInstructors, dateFilter, hasPermission, instructorFilter, statusFilter]);
 
   useEffect(() => {
     void loadSchedule();
@@ -439,23 +453,79 @@ export function SchedulePage() {
     setTopicsPractised(next.join(', '));
   };
 
-  // Show rows for active instructors + any instructor present in loaded lessons
+  const filteredLessons = useMemo(() => {
+    return lessons.filter((l) => {
+      if (vehicleFilter && l.vehicleId !== vehicleFilter) return false;
+      if (categoryFilter && l.vehicleCategory !== categoryFilter) return false;
+      return true;
+    });
+  }, [lessons, vehicleFilter, categoryFilter]);
+
+  const hasActiveFilters = Boolean(statusFilter || instructorFilter || vehicleFilter || categoryFilter);
+
+  const clearFilters = () => {
+    setStatusFilter('');
+    setInstructorFilter('');
+    setVehicleFilter('');
+    setCategoryFilter('');
+  };
+
+  // Show rows for active instructors + any instructor present in loaded lessons, respecting instructor/category filters
   const gridInstructors = useMemo(() => {
-    const byId = new Map<string, { id: string; name: string; categories: string }>();
+    const byId = new Map<string, { id: string; name: string; categories: string; rawCategories: string[] }>();
     for (const i of instructors) {
       byId.set(i.id, {
         id: i.id,
         name: i.fullName,
         categories: i.vehicleCategories.join(', ').replace(/_/g, '-'),
+        rawCategories: i.vehicleCategories,
       });
     }
-    for (const l of lessons) {
+    for (const l of filteredLessons) {
       if (!byId.has(l.instructorId)) {
-        byId.set(l.instructorId, { id: l.instructorId, name: l.instructorName, categories: '' });
+        byId.set(l.instructorId, {
+          id: l.instructorId,
+          name: l.instructorName,
+          categories: l.vehicleCategory.replace(/_/g, '-'),
+          rawCategories: [l.vehicleCategory],
+        });
       }
     }
-    return Array.from(byId.values());
-  }, [instructors, lessons]);
+    return Array.from(byId.values()).filter((inst) => {
+      if (instructorFilter && inst.id !== instructorFilter) return false;
+      if (categoryFilter && inst.rawCategories.length > 0 && !inst.rawCategories.includes(categoryFilter)) {
+        return false;
+      }
+      return true;
+    });
+  }, [instructors, filteredLessons, instructorFilter, categoryFilter]);
+
+  const formatHourHeader = (h: number) => {
+    const label12 = h === 12 ? '12 PM' : h > 12 ? `${h - 12} PM` : `${h} AM`;
+    const sub = `${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00`;
+    return { label12, sub };
+  };
+
+  const renderGridStatusMeta = (status: LessonStatus) => {
+    if (status === 'COMPLETED') {
+      return { cls: 'completed', label: 'Completed', Icon: CheckCircle2 };
+    }
+    if (status === 'CANCELLED') {
+      return { cls: 'cancelled', label: 'Cancelled', Icon: Ban };
+    }
+    if (status === 'NO_SHOW' || status === 'DISRUPTED') {
+      return {
+        cls: 'warning',
+        label: status === 'NO_SHOW' ? 'No-show' : 'Disrupted',
+        Icon: AlertTriangle,
+      };
+    }
+    return {
+      cls: 'scheduled',
+      label: status === 'IN_PROGRESS' ? 'In progress' : status === 'CONFIRMED' ? 'Confirmed' : 'Scheduled',
+      Icon: Clock,
+    };
+  };
 
   if (!canRead) return <ForbiddenPage />;
 
@@ -641,7 +711,7 @@ export function SchedulePage() {
       )}
 
       {/* Dispatch Controls Bar */}
-      <div className="fg-toolbar" style={{ justifyContent: 'space-between' }}>
+      <div className="fg-toolbar" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <button
             type="button"
@@ -655,7 +725,7 @@ export function SchedulePage() {
             type="date"
             aria-label="Schedule date"
             className="fg-input"
-            style={{ width: 164 }}
+            style={{ width: 158 }}
             value={dateFilter}
             onChange={(e) => setDateFilter(e.target.value)}
           />
@@ -676,22 +746,68 @@ export function SchedulePage() {
           </button>
           <select
             className="fg-select"
-            style={{ width: 160 }}
+            style={{ width: 150 }}
             aria-label="Filter by lesson status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
           >
             <option value="">All statuses</option>
             {LESSON_STATUSES.map((s) => (
-              <option key={s} value={s}>{s}</option>
+              <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
             ))}
           </select>
+          {instructors.length > 0 && (
+            <select
+              className="fg-select"
+              style={{ width: 170 }}
+              aria-label="Filter by instructor"
+              value={instructorFilter}
+              onChange={(e) => setInstructorFilter(e.target.value)}
+            >
+              <option value="">All instructors</option>
+              {instructors.map((inst) => (
+                <option key={inst.id} value={inst.id}>{inst.fullName}</option>
+              ))}
+            </select>
+          )}
+          {vehicles.length > 0 && (
+            <select
+              className="fg-select"
+              style={{ width: 164 }}
+              aria-label="Filter by vehicle"
+              value={vehicleFilter}
+              onChange={(e) => setVehicleFilter(e.target.value)}
+            >
+              <option value="">All vehicles</option>
+              {vehicles.map((v) => (
+                <option key={v.id} value={v.id}>{v.registrationNumber}</option>
+              ))}
+            </select>
+          )}
+          <select
+            className="fg-select"
+            style={{ width: 154 }}
+            aria-label="Filter by course type"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+          >
+            <option value="">All course types</option>
+            <option value="CAR">Car</option>
+            <option value="TWO_WHEELER">Two-Wheeler</option>
+          </select>
+          {hasActiveFilters && (
+            <button type="button" className="fg-btn fg-btn-ghost" onClick={clearFilters}>
+              <X size={14} aria-hidden="true" />
+              <span>Clear</span>
+            </button>
+          )}
         </div>
 
         <div className="fg-chip-row" role="group" aria-label="Schedule view mode">
           <button
             type="button"
             className={`fg-chip${viewMode === 'grid' ? ' active' : ''}`}
+            aria-pressed={viewMode === 'grid'}
             onClick={() => setViewMode('grid')}
           >
             <LayoutGrid size={14} aria-hidden="true" />
@@ -700,11 +816,34 @@ export function SchedulePage() {
           <button
             type="button"
             className={`fg-chip${viewMode === 'agenda' ? ' active' : ''}`}
+            aria-pressed={viewMode === 'agenda'}
             onClick={() => setViewMode('agenda')}
           >
             <List size={14} aria-hidden="true" />
             <span>Agenda</span>
           </button>
+        </div>
+      </div>
+
+      {/* Operating hours & status legend */}
+      <div className="fg-schedule-legend" aria-label="Operating hours and booking legend">
+        <div className="fg-tnum">
+          <strong style={{ color: 'var(--fg-text)' }}>{formatIstDateLabel(dateFilter)}</strong>
+          {' · '}
+          <span>Operating hours: 6:00 AM–8:00 PM IST</span>
+          {' · '}
+          <span>
+            {filteredLessons.length}
+            {filteredLessons.length !== lessons.length ? ` of ${lessons.length}` : ''} lesson
+            {filteredLessons.length === 1 ? '' : 's'}
+          </span>
+        </div>
+        <div className="fg-legend-items">
+          <span className="fg-legend-item"><span className="fg-legend-swatch scheduled" />Scheduled</span>
+          <span className="fg-legend-item"><span className="fg-legend-swatch completed" />Completed</span>
+          <span className="fg-legend-item"><span className="fg-legend-swatch warning" />Attention</span>
+          <span className="fg-legend-item"><span className="fg-legend-swatch cancelled" />Cancelled</span>
+          <span className="fg-legend-item"><span className="fg-legend-swatch free" />Free slot</span>
         </div>
       </div>
 
@@ -716,21 +855,25 @@ export function SchedulePage() {
         </div>
       ) : (
         <>
-          {/* Desktop Dispatch Grid (Instructor × 06:00–20:00 IST with live Now line) */}
+          {/* Desktop Dispatch Grid (mutually exclusive with Agenda on desktop) */}
           {viewMode === 'grid' && gridInstructors.length > 0 && (
-            <div className="fg-grid-wrap fg-desktop-only-grid" style={{ marginBottom: 20 }}>
+            <div className="fg-grid-wrap fg-desktop-only-grid">
               <div className="fg-dispatch-grid">
                 <div className="fg-dispatch-head-row">
                   <div className="fg-dispatch-sticky">Instructor</div>
-                  {HOURS.map((h) => (
-                    <div key={h} className="fg-dispatch-hour-head">
-                      {String(h).padStart(2, '0')}:00
-                    </div>
-                  ))}
+                  {HOURS.map((h) => {
+                    const { label12, sub } = formatHourHeader(h);
+                    return (
+                      <div key={h} className="fg-dispatch-hour-head">
+                        <span>{label12}</span>
+                        <span className="fg-dispatch-hour-sub">{sub}</span>
+                      </div>
+                    );
+                  })}
                   {showNowLine && (
                     <div
                       className="fg-now-line"
-                      style={{ left: `calc(180px + (100% - 180px) * ${nowPct / 100})` }}
+                      style={{ left: `calc(200px + (100% - 200px) * ${nowPct / 100})` }}
                     >
                       <span className="fg-now-pill">NOW</span>
                     </div>
@@ -746,51 +889,62 @@ export function SchedulePage() {
                       )}
                     </div>
                     {HOURS.map((h) => {
-                      const slotLessons = lessons.filter(
+                      const slotLessons = filteredLessons.filter(
                         (l) => l.instructorId === inst.id && getIstHour(l.startsAt) === h,
                       );
+                      const isPastHour =
+                        dateFilter < today || (dateFilter === today && (h + 1) * 60 <= nowMinutes);
                       return (
-                        <div key={h} className="fg-dispatch-cell">
+                        <div
+                          key={h}
+                          className={`fg-dispatch-cell${isPastHour ? ' is-past' : ''}`}
+                        >
                           {slotLessons.length > 0 ? (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, width: '100%' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 5, width: '100%' }}>
                               {slotLessons.map((l) => {
-                                const cls =
-                                  l.status === 'COMPLETED'
-                                    ? 'completed'
-                                    : l.status === 'CANCELLED'
-                                      ? 'cancelled'
-                                      : l.status === 'NO_SHOW' || l.status === 'DISRUPTED'
-                                        ? 'warning'
-                                        : '';
+                                const meta = renderGridStatusMeta(l.status);
+                                const StatusIcon = meta.Icon;
                                 return (
                                   <button
                                     key={l.id}
                                     type="button"
-                                    className={`fg-dispatch-block ${cls}`}
+                                    className={`fg-dispatch-block ${meta.cls}`}
+                                    aria-label={`${l.learnerName}, ${getIstTimeLabel(l.startsAt)} to ${getIstTimeLabel(l.endsAt)}, ${l.vehicleRegistration}, ${meta.label}`}
                                     onClick={() => openLessonDrawer(l)}
                                   >
-                                    <span style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <span className="fg-dispatch-block-title">
                                       {l.learnerName}
                                     </span>
-                                    <span className="fg-tnum fg-muted">
-                                      {getIstTimeLabel(l.startsAt)}
+                                    <span className="fg-dispatch-block-meta fg-tnum">
+                                      {getIstTimeLabel(l.startsAt)}–{getIstTimeLabel(l.endsAt)}
                                     </span>
-                                    <span className="fg-muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <span className="fg-dispatch-block-meta fg-tnum">
                                       {l.vehicleRegistration}
+                                    </span>
+                                    <span className={`fg-dispatch-block-status ${meta.cls}`}>
+                                      <StatusIcon size={11} aria-hidden="true" />
+                                      <span>{meta.label}</span>
                                     </span>
                                   </button>
                                 );
                               })}
                             </div>
-                          ) : canBook ? (
+                          ) : canBook && !isPastHour ? (
                             <button
                               type="button"
                               className="fg-dispatch-free"
-                              aria-label={`Book ${inst.name} at ${String(h).padStart(2, '0')}:00`}
+                              aria-label={`Book ${inst.name} at ${formatHourHeader(h).label12}`}
                               onClick={() => void openBookDrawer(inst.id, h)}
                             >
                               + Book
                             </button>
+                          ) : isPastHour ? (
+                            <span
+                              className="fg-small fg-muted"
+                              style={{ margin: 'auto', fontSize: 10, opacity: 0.6 }}
+                            >
+                              Past
+                            </span>
                           ) : null}
                         </div>
                       );
@@ -798,7 +952,7 @@ export function SchedulePage() {
                     {showNowLine && (
                       <div
                         className="fg-now-line"
-                        style={{ left: `calc(180px + (100% - 180px) * ${nowPct / 100})` }}
+                        style={{ left: `calc(200px + (100% - 200px) * ${nowPct / 100})` }}
                       />
                     )}
                   </div>
@@ -807,40 +961,55 @@ export function SchedulePage() {
             </div>
           )}
 
-          {/* Agenda list (shown always below grid, or sole view on mobile/Agenda mode) */}
-          <div className={viewMode === 'grid' && gridInstructors.length > 0 ? 'fg-mobile-agenda' : ''}>
-              {viewMode === 'grid' && gridInstructors.length > 0 && (
-                <h2 className="fg-h3" style={{ marginBottom: 10 }}>
-                  Lessons on {dateFilter} ({lessons.length})
-                </h2>
-              )}
-              {lessons.length === 0 ? (
+          {/* Agenda list: sole view when viewMode === 'agenda' (or no grid rows), and mobile fallback (<834px) when grid mode is selected */}
+          <div className={viewMode === 'grid' && gridInstructors.length > 0 ? 'fg-mobile-only-agenda' : ''}>
+              {filteredLessons.length === 0 ? (
                 <div className="fg-card">
-                  <h2 className="fg-h3">No lessons scheduled</h2>
-                  <p className="fg-muted" style={{ marginBottom: 0 }}>
-                    {canBook
-                      ? 'Click a free slot on the grid or use Book lesson to schedule.'
-                      : 'No lessons are assigned for this date.'}
+                  <h2 className="fg-h3">
+                    {hasActiveFilters ? 'No matching lessons' : 'No lessons scheduled'}
+                  </h2>
+                  <p className="fg-muted" style={{ marginBottom: hasActiveFilters ? 12 : 0 }}>
+                    {hasActiveFilters
+                      ? 'Adjust or clear your filters to see other lessons on this date.'
+                      : canBook
+                        ? `No bookings for ${formatIstDateLabel(dateFilter)}. Click Book lesson to schedule a slot.`
+                        : `No lessons are assigned for ${formatIstDateLabel(dateFilter)}.`}
                   </p>
+                  {hasActiveFilters && (
+                    <button type="button" className="fg-btn" onClick={clearFilters}>
+                      Clear filters
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="fg-agenda-list">
-                  {lessons.map((l) => {
+                  {filteredLessons.map((l) => {
                     const isActive =
                       l.status === 'SCHEDULED' || l.status === 'CONFIRMED' || l.status === 'IN_PROGRESS';
+                    const cardTone =
+                      l.status === 'COMPLETED'
+                        ? 'is-completed'
+                        : l.status === 'CANCELLED'
+                          ? 'is-cancelled'
+                          : l.status === 'NO_SHOW' || l.status === 'DISRUPTED'
+                            ? 'is-warning'
+                            : 'is-scheduled';
                     return (
-                      <div key={l.id} className="fg-agenda-card">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                      <div key={l.id} className={`fg-agenda-card ${cardTone}`}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start' }}>
                           <div>
                             <div className="fg-tnum" style={{ fontWeight: 700, fontSize: 15 }}>
-                              {formatIstDateTime(l.startsAt)}
+                              {formatIstDateTime(l.startsAt)} – {getIstTimeLabel(l.endsAt)}
                             </div>
-                            <div className="fg-small fg-muted">
-                              {l.learnerName} ({l.learnerCode}) · {l.instructorName} · {l.vehicleRegistration}
+                            <div className="fg-small" style={{ marginTop: 2 }}>
+                              <strong>{l.learnerName}</strong>{' '}
+                              <span className="fg-muted">
+                                ({l.learnerCode}) · {l.instructorName} · {l.vehicleRegistration} · {l.vehicleCategory.replace(/_/g, '-')}
+                              </span>
                             </div>
                           </div>
-                          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                            <StatusBadge tone={toneForStatus(l.status)} label={l.status} />
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <StatusBadge tone={toneForStatus(l.status)} label={l.status.replace(/_/g, ' ')} />
                             {l.sessionConsumed && (
                               <span className="fg-small fg-muted fg-tnum">1 session used</span>
                             )}
